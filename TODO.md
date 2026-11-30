@@ -3,8 +3,8 @@
 ## Nästa version
 - Moods: "Bang bang" byter namn till "Pew Pew"
 - Moods: Whodunit stramas upp. Kräver genren Mystery plus whodunit, murder mystery eller detective, och aldrig Horror. MaXXXine och Smile åker ut, Knives Out, Death on the Nile och The Residence är kvar.
-- Moods: nytt "Hangover" (lätt och snällt): komedi, animerat, familj eller äventyr, ingen text att läsa, högst ca 1 h 45 min eller korta avsnitt, inget mörkt (skräck, krig, crime-drama)
-- Moods: nytt för spänning, t.ex. "Edge of your seat": Thriller eller Mystery, inte Horror
+- Moods (förslag, inte bestämt): dela Pew Pew och spänning. Pew Pew = Action eller Western (inte genren Thriller, inte nyckelordet "intense").
+  Nytt "Edge of your seat" = Thriller eller Mystery, inte Horror, inte Action, inte det som redan är Whodunit.
 - Startsidan: ta bort knappen "Help me pick" uppe till höger (Help me pick finns i menyn).
 - Settings bara under K (avataren): ta bort Settings ur sidomenyn och ur More på mobilen.
 - Settings: Labels och Streaming services går att fälla ihop och ut (ihopfällda från början).
