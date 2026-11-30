@@ -5,7 +5,7 @@
 - Moods: Whodunit stramas upp. Kräver genren Mystery plus whodunit, murder mystery eller detective, och aldrig Horror. MaXXXine och Smile åker ut, Knives Out, Death on the Nile och The Residence är kvar.
 - Moods: Pew Pew = Action, Western eller krig (inte genren Thriller, inte nyckelordet "intense").
 - Moods: nytt "Suspense" = genren Thriller, eller Mystery + Crime. Inte Horror, inte Action, inte det som redan är Whodunit.
-- Help me pick: ny parameter Decade (Any, Pre-80s, 80s, 90s, 00s, 10s, 20s). Utgår från året som visas i appen.
+- Help me pick: ny parameter Decade (Any, Pre-80s, 80s, 90s, 00s, 10s, 20s), flerval: flera årtionden = det ena eller det andra. Utgår från året som visas i appen.
 - Startsidan: ta bort knappen "Help me pick" uppe till höger (Help me pick finns i menyn).
 - Settings bara under K (avataren): ta bort Settings ur sidomenyn och ur More på mobilen.
 - Settings: Labels och Streaming services går att fälla ihop och ut (ihopfällda från början).
