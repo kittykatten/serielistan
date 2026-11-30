@@ -16,9 +16,10 @@
   I dag nollställs det när appen laddas om, eller med "bring back".
 - Sedda filmer: fyll på rollista, trailer, länkar och nyckelord från TMDB automatiskt i bakgrunden (ett antal per start),
   så att sökningen hittar skådespelare även i sedda filmer.
-- "Log as seen" direkt från sökningen.
+- Klart i v1.2 beta (v59): New on your services visar bara sånt du gett två tummar. Gröna bocken i sökningen borttagen.
 
 ## Senare
+- Att fundera på (Kitty): en knapp "Seen it" i sökningen som markerar en film som sedd utan datum och betyg, så att den inte räknas i statistiken.
 - Film: mål för 2027 – ett mängdmål och kvalitativa mål (typer av filmer). Plats finns på startsidan.
 - Film: export till Letterboxd så att dagboken där kan hållas uppdaterad.
 - Film: testa export i samma format som fliken "Sett" i kalkylarket "Film": Titel, Land, År, Genre (IMDB) ×3, Längd (h:mm),

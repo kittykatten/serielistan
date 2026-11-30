@@ -79,7 +79,7 @@ if (!configured) {
 }
 
 // Keep in step with VERSION in sw.js. Shown in the menu so you can check you have the latest.
-const APP_VERSION = "v1.2 beta (v58)";
+const APP_VERSION = "v1.2 beta (v59)";
 
 // Look for a new version on every start and when the app comes back to the foreground.
 // When a new service worker takes over, reload once so the new files are used.
@@ -812,7 +812,8 @@ async function checkNewOnServices() {
   const news = newOnServices();
   if (news.length) toast(`${news.length} ${news.length === 1 ? "thing" : "things"} from your watchlist ${news.length === 1 ? "is" : "are"} now on your services`);
 }
-const newOnServices = () => KINDS.flatMap((kind) => list(kind, "mine").filter((x) => x.status === "want" && x.newOn).map((x) => [kind, x]));
+// Only things you gave two thumbs (Yes please). Maybe and No thanks are not worth an alert.
+const newOnServices = () => KINDS.flatMap((kind) => list(kind, "mine").filter((x) => x.status === "want" && x.newOn && myInterest(x) === 2).map((x) => [kind, x]));
 function newsBanner(kind) {
   const news = newOnServices().filter(([k]) => k === kind);
   if (!news.length) return "";
@@ -1551,8 +1552,7 @@ function tmdbCard(kind, r) {
           <div class="muted small">${KIND_NAMES[kind] === "Series" ? "Series" : "Movie"}</div>
           <p class="overview clamp">${esc(r.overview || "")}</p>
         </div>
-        <div class="acts"><button class="add" data-action="add" data-kind="${kind}" data-id="${r.id}" aria-label="Add to my watchlist" title="Add to my watchlist">＋</button>
-        ${kind === "movie" ? `<button class="add ghost" data-action="logSeen" data-kind="movie" data-id="${r.id}" aria-label="Log as seen" title="Log as seen">✓</button>` : ""}</div>
+        <button class="add" data-action="add" data-kind="${kind}" data-id="${r.id}" aria-label="Add to my watchlist">＋</button>
       </article>`;
 }
 function renderGlobalSearch() {
@@ -2815,18 +2815,6 @@ document.addEventListener("click", async (e) => {
     case "resetEp": return save(kind, t.dataset.scope, id, { progress: { s: 0, e: 0 } });
 
     // Movies
-    case "logSeen": {
-      // From search: a movie you have already seen goes straight to Watched (the sheet opens so you can rate it)
-      if (get("movie", "mine", id)) return toast("Already in your lists");
-      t.disabled = true;
-      try {
-        const d = await K.movie.fetch(id);
-        await setDoc(ref("movie", "mine", id), { ...baseData(d), status: "seen", addedAt: Date.now(), seenAt: Date.now(), views: [todayISO()] });
-        toast(`${titleOf(d)} logged as seen. Rate it if you like!`);
-        openSheet("movie", id);
-      } catch (err) { t.disabled = false; toast("Could not log: " + err.message); }
-      return;
-    }
     case "seen": return save("movie", "mine", id, { status: "seen", seenAt: Date.now(), views: [todayISO()] }).then(() => toast("Marked as seen. Rate it if you like!"));
     case "seenAgain": {
       const m = get("movie", "mine", id);
