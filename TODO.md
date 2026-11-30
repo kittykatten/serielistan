@@ -1,7 +1,7 @@
 # Att göra längre fram
 
 ## Nästa version
-- Up next på startsidan: "one star" byter namn till "one vote" (ett ensamt "one star" låter som ett dåligt betyg).
+- Up next på startsidan: "one star" blir "One vote" och "starred by both" blir "Two votes".
 
 ## Senare
 - Film: mål för 2027 – ett mängdmål och kvalitativa mål (typer av filmer). Plats finns på startsidan.
