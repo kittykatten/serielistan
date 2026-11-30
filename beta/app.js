@@ -79,7 +79,7 @@ if (!configured) {
 }
 
 // Keep in step with VERSION in sw.js. Shown in the menu so you can check you have the latest.
-const APP_VERSION = "v1.1.2 beta (v57)";
+const APP_VERSION = "v1.2 beta (v58)";
 
 // Look for a new version on every start and when the app comes back to the foreground.
 // When a new service worker takes over, reload once so the new files are used.
@@ -305,6 +305,13 @@ function totalText(show) {
   return `${total} episode${total === 1 ? "" : "s"}${m ? ` · ${fmtDuration(m)}` : ""}`;
 }
 
+// "16 episodes · 58 min episodes · 15 h 25 min" on the series page
+function lengthLine(show) {
+  const { total } = episodeCounts(show);
+  const m = runtimeMinutes(show, false), e = episodeMinutes(show);
+  return [`${total} episode${total === 1 ? "" : "s"}`, e && `${e} min episodes`, m && fmtDuration(m)].filter(Boolean).join(" · ");
+}
+
 // "17 episodes · 13 h 30 min left" for aired episodes not yet watched.
 function timeLeft(show) {
   const { total, seen } = episodeCounts(show);
@@ -396,6 +403,8 @@ const baseData = (x) => Object.fromEntries(Object.entries(x).filter(([k]) => !PE
 const kwOf = (x) => new Set((x.keywords || []).map((k) => k.toLowerCase()));
 const gOf = (x) => new Set(x.genres || []);
 const any = (set, list) => list.some((v) => set.has(v));
+// Whodunit: a mystery where someone finds out who did it (Knives Out, Agatha Christie). Never horror.
+const isWhodunit = (g, k) => g.has("Mystery") && !g.has("Horror") && any(k, ["murder mystery", "whodunit", "detective", "amateur detective"]);
 const MOODS = {
   // Feelgood: a light genre is required; a drama also needs a light tone; dark themes rule it out
   feelgood: { label: "Feelgood", test: (x, g, k) => {
@@ -410,15 +419,18 @@ const MOODS = {
   } },
   artsy: { label: "Artsy fartsy", test: (x, g, k) =>
     (x.tags || []).some((t) => /^GFF/.test(t)) || (g.has("Drama") && ((x.originalLanguage && x.originalLanguage !== "en") || (x.voteCount != null && x.voteCount < 300))) },
-  bang: { label: "Bang bang", test: (x, g, k) =>
-    any(g, ["Action", "Thriller", "War", "Western", "Action & Adventure", "War & Politics"]) || any(k, ["intense", "shootout", "heist", "gunfight", "martial arts", "car chase", "assassin", "explosion"]) },
+  // Pew Pew: action, war and westerns. Thrillers are under Suspense.
+  bang: { label: "Pew Pew", test: (x, g, k) =>
+    any(g, ["Action", "War", "Western", "Action & Adventure", "War & Politics"]) || any(k, ["shootout", "heist", "gunfight", "martial arts", "car chase", "assassin", "explosion"]) },
+  // Suspense: thrillers, and crime mysteries. Not horror, not action, not whodunits.
+  suspense: { label: "Suspense", test: (x, g, k) =>
+    (g.has("Thriller") || (g.has("Mystery") && g.has("Crime"))) && !any(g, ["Horror", "Action", "Action & Adventure"]) && !isWhodunit(g, k) },
   costume: { label: "Costume drama", test: (x, g, k) =>
     any(k, ["period drama", "costume drama", "16th century", "17th century", "18th century", "19th century", "victorian era", "georgian or regency era", "regency era", "edwardian era", "tudor", "historical drama"])
     || (g.has("History") && any(g, ["Drama", "Romance"])) },
   scary: { label: "Scary", test: (x, g, k) =>
     g.has("Horror") || any(k, ["supernatural", "haunted house", "ghost", "possession", "slasher", "creepy", "eerie", "menacing", "gore"]) },
-  whodunit: { label: "Whodunit", test: (x, g, k) =>
-    (g.has("Mystery") && g.has("Crime")) || any(k, ["murder mystery", "whodunit", "detective", "amateur detective", "investigation"]) },
+  whodunit: { label: "Whodunit", test: (x, g, k) => isWhodunit(g, k) },
   forreal: { label: "For real", test: (x, g) => g.has("Documentary") },
   // Combine with For real for music documentaries
   music: { label: "Music", test: (x, g, k) =>
@@ -463,7 +475,25 @@ const SCOPE_LABEL = { mine: "My stuff", ours: "Our stuff" };
 // ---------- State ----------
 const savedMode = localStorage.getItem("mode");
 const newFilters = () => ({ q: "", onServices: false, sort: "added", limit: 60, tag: null });
-const newPick = () => ({ open: false, time: "any", lang: "any", moods: [], limited: false, finished: false, results: null, skipped: new Set() });
+const newPick = (kind) => ({ open: false, time: "any", lang: "any", moods: [], decades: [], limited: false, finished: false, results: null, skipped: loadSkipped(kind) });
+// Decades in Help me pick. Several can be picked: then one of them has to match.
+const DECADES = [["pre80", "Pre-80s"], ["1980", "80s"], ["1990", "90s"], ["2000", "00s"], ["2010", "10s"], ["2020", "20s"]];
+const decadeOf = (x) => { const y = yearNum(x); return !y ? null : y < 1980 ? "pre80" : String(Math.floor(y / 10) * 10); };
+// "Not tonight" lasts until 05:00 the next morning, also if the app is closed (saved on this device)
+const nextFive = () => { const d = new Date(); if (d.getHours() >= 5) d.setDate(d.getDate() + 1); d.setHours(5, 0, 0, 0); return d.getTime(); };
+function loadSkipped(kind) {
+  try {
+    const v = JSON.parse(localStorage.getItem(`skipped-${kind}`) || "null");
+    if (v && v.until > Date.now()) return new Set(v.ids);
+  } catch {}
+  return new Set();
+}
+function saveSkipped(kind, set) {
+  try {
+    if (set.size) localStorage.setItem(`skipped-${kind}`, JSON.stringify({ ids: [...set], until: nextFive() }));
+    else localStorage.removeItem(`skipped-${kind}`);
+  } catch {}
+}
 const state = {
   user: null,
   users: {}, // uid -> {name, wl, ...}
@@ -477,7 +507,7 @@ const state = {
   scope: { tv: { watchlist: "mine", watched: "mine" }, movie: { watchlist: "mine", watched: "mine" } },
   filters: { tv: newFilters(), movie: newFilters() },
   ourFilter: { tv: "all", movie: "all" },
-  pick: { tv: newPick(), movie: newPick() },
+  pick: { tv: newPick("tv"), movie: newPick("movie") },
   search: { tv: { q: "", results: null, trending: null, loading: false }, movie: { q: "", results: null, trending: null, loading: false } },
   watchedLimit: 60,
   view: "home", // "home", "list" (a tab under Series or Movies), "pick" (Help me pick) or "search"
@@ -744,7 +774,10 @@ async function refreshStale() {
   }
   // A few per start keeps mobile data use low. Series you are watching come first.
   jobs.sort((a, b) => (a[0] === "tv" ? 0 : 1) - (b[0] === "tv" ? 0 : 1));
-  for (const [kind, scope, id] of jobs.slice(0, 100)) {
+  // Seen movies from the import lack cast, trailer and links: fill in some each start, so search finds actors there too
+  const fill = list("movie", "mine").filter((x) => x.status === "seen" && !x.cast).slice(0, 40).map((x) => ["movie", "mine", x.tmdbId]);
+  jobs.splice(100, 0, ...fill);
+  for (const [kind, scope, id] of jobs.slice(0, 100 + fill.length)) {
     try {
       const d = await K[kind].fetch(id);
       const x = get(kind, scope, id);
@@ -885,8 +918,7 @@ function navHtml() {
     <button class="nav ${state.view === "pick" ? "on" : ""}" data-action="navPick">${icon("dice")}<span>Help me pick</span></button>
     ${KINDS.map((kind) => `<div class="grp">${icon(kind === "tv" ? "tv" : "film", 14)}${KIND_NAMES[kind]}</div>
       ${TABS[kind].map(([tab, ic, label]) => item(kind, tab, ic, label)).join("")}`).join("")}
-    <div class="side-fill"></div>
-    <button class="nav" data-action="menu">${icon("gear")}<span>Settings</span></button>`;
+    <div class="side-fill"></div>`;
 }
 function tabbarHtml() {
   const kind = state.mode;
@@ -912,7 +944,6 @@ function moreSheetHtml() {
     <div class="more-sheet"><div class="handle"></div>
       <button class="nav" data-action="nav" data-kind="tv" data-tab="watching">${icon("play")}<span>Series I'm watching</span></button>
       <button class="nav" data-action="nav" data-kind="movie" data-tab="stats">${icon("chart")}<span>Movie stats</span></button>
-      <button class="nav" data-action="menu">${icon("gear")}<span>Settings</span></button>
       <p class="muted small">Signed in as ${esc(myName() || "")}</p>
     </div>`;
 }
@@ -1056,7 +1087,7 @@ function card(kind, x, scope, { skip = false, label = null } = {}) {
         ${extra}
         ${x.status === "want" || x.status === "watching" || x.rewatch ? providerLogos(x, 3, servicesFor(scope)) : ""}
       </div>
-      ${quick}${skipBtn}${scope === "ours" && !skip ? starBtn(kind, x) : ""}
+      ${quick}${skip ? `<div class="acts">${scope === "ours" ? starBtn(kind, x) : ""}${skipBtn}</div>` : scope === "ours" ? starBtn(kind, x) : ""}
     </article>`;
 }
 
@@ -1218,6 +1249,7 @@ function pickCandidates(kind, scope) {
     if (p.time !== "any" && !(len && len <= Number(p.time))) return false;
     if (!langOk(x, p.lang)) return false;
     if (p.moods.length) { const ms = moodsOf(x); if (!p.moods.every((m) => ms.includes(m))) return false; }
+    if (p.decades.length && !p.decades.includes(decadeOf(x))) return false;
     if (kind === "tv" && p.limited && !isLimited(x)) return false;
     if (kind === "tv" && p.finished && !x.ended) return false;
     // If you want to watch something now, it has to be on your services (or ours, for Our stuff)
@@ -1252,13 +1284,15 @@ function renderPick(kind, scope) {
       <div class="chips">${LANGS.map(([v, l]) => chip("lang", v, l.replace("Any language", "Any"))).join("")}</div>
       <div class="pick-label">What mood?</div>
       <div class="chips"><button class="chip ${p.moods.length ? "" : "on"}" data-action="pickMood" data-v="">Anything</button>${Object.entries(MOODS).map(([k, m]) => `<button class="chip ${p.moods.includes(k) ? "on" : ""}" data-action="pickMood" data-v="${k}">${m.label}</button>`).join("")}</div>
+      <div class="pick-label">Which decade? <span class="small">· pick one or more</span></div>
+      <div class="chips"><button class="chip ${p.decades.length ? "" : "on"}" data-action="pickDecade" data-v="">Any</button>${DECADES.map(([k, l]) => `<button class="chip ${p.decades.includes(k) ? "on" : ""}" data-action="pickDecade" data-v="${k}">${l}</button>`).join("")}</div>
       ${kind === "tv" ? `<div class="pick-label">What kind?</div><div class="chips">
         <button class="chip ${p.limited ? "on" : ""}" data-action="pickToggle" data-k="limited">Limited series</button>
         <button class="chip ${p.finished ? "on" : ""}" data-action="pickToggle" data-k="finished">Finished</button></div>` : ""}
       ${scope === "mine" ? `<div class="chips"><button class="chip ${p.maybes ? "on" : ""}" data-action="pickToggle" data-k="maybes">Include maybes</button></div>` : ""}
       <p class="muted small">${svc ? `Only ${scope === "ours" ? "things on your shared services" : "things on your services"}.` : `<a href="#" data-action="menu">Pick your streaming services</a> to only get things you can watch.`}</p>
       <button class="btn primary wide" data-action="pick" data-scope="${scope}" ${n ? "" : "disabled"}>${icon("dice")} ${results.length ? "Pick again" : "Pick 3"}</button>
-      <p class="muted small">${n} ${n === 1 ? noun : K[kind].nouns} match${scope === "ours" && list(kind, "ours").some((x) => starCount(x)) ? " · Up next comes first" : ""}.${p.skipped.size ? ` ${p.skipped.size} skipped tonight · <a href="#" data-action="unskip">bring back</a>` : ""}</p>
+      <p class="muted small">${n} ${n === 1 ? noun : K[kind].nouns} match${scope === "ours" && list(kind, "ours").some((x) => starCount(x)) ? " · Up next comes first" : ""}.${p.skipped.size ? ` ${p.skipped.size} not tonight (until 05:00) · <a href="#" data-action="unskip">bring back</a>` : ""}</p>
       ${results.length ? `<div class="list">${results.map((x) => card(kind, x, scope, { skip: true })).join("")}</div><p class="muted small">Tap ✕ for “not tonight”.</p>` : ""}
     </section>`;
 }
@@ -1327,7 +1361,6 @@ function renderHome() {
     <div class="home-hero">
       <div><h1 class="hello">${greet}, ${esc(myName() || "")}</h1>
       <p class="muted">${new Date().toLocaleDateString("en-GB", { weekday: "long" })} ${fmtDate(Date.now())}</p></div>
-      <button class="btn primary" data-action="navPick">${icon("dice")} Help me pick</button>
     </div>
     <div class="home-grid">${sections.join("")}</div>`;
 }
@@ -1518,7 +1551,8 @@ function tmdbCard(kind, r) {
           <div class="muted small">${KIND_NAMES[kind] === "Series" ? "Series" : "Movie"}</div>
           <p class="overview clamp">${esc(r.overview || "")}</p>
         </div>
-        <button class="add" data-action="add" data-kind="${kind}" data-id="${r.id}" aria-label="Add to my watchlist">＋</button>
+        <div class="acts"><button class="add" data-action="add" data-kind="${kind}" data-id="${r.id}" aria-label="Add to my watchlist" title="Add to my watchlist">＋</button>
+        ${kind === "movie" ? `<button class="add ghost" data-action="logSeen" data-kind="movie" data-id="${r.id}" aria-label="Log as seen" title="Log as seen">✓</button>` : ""}</div>
       </article>`;
 }
 function renderGlobalSearch() {
@@ -1714,7 +1748,7 @@ function renderSheet() {
     (x.originalTitle || x.originalName) && `<div><span class="muted">Original title</span> ${esc(x.originalTitle || x.originalName)}</div>`,
     x.originalLanguage && `<div><span class="muted">Language</span> ${esc(languageName(x.originalLanguage))}</div>`,
     kind === "movie" && x.country && `<div><span class="muted">Country</span> ${esc(countryName(x.country))}</div>`,
-    kind === "tv" && totalText(x) && `<div><span class="muted">Length</span> ${totalText(x)}${x.nextAir ? " so far" : ""}</div>`,
+    kind === "tv" && totalText(x) && `<div><span class="muted">Length</span> ${lengthLine(x)}${x.nextAir ? " so far" : ""}</div>`,
     kind === "movie" && (x.firstShown || x.releaseDate) && `<div><span class="muted">First shown</span> ${fmtDate(x.firstShown || x.releaseDate)}</div>`,
     mine?.where && mine.status !== "seen" && `<div><span class="muted">Watched at</span> ${esc(mine.where)}</div>`,
     mine?.note && mine.status !== "seen" && `<div><span class="muted">Note</span> ${esc(mine.note)}</div>`,
@@ -1890,20 +1924,19 @@ function renderSettings() {
         </header>
         <div class="sheet-body flat">
           <section id="acct"></section>
-          <section id="labelsBox"></section>
+          <details class="fold"><summary><h3>Labels</h3></summary><section id="labelsBox"></section></details>
           <section>
             <h3>Backup</h3>
             <p class="muted small">Saves everything you have in the app as a file: your own lists (series and movies, with ratings, comments, dates and labels) and what you share. Keep it somewhere safe. Claude can restore from it.</p>
             <button class="btn wide" data-action="backup">Download backup</button>
           </section>
           <section id="importBox"></section>
-          <section>
-            <h3>Streaming services</h3>
+          <details class="fold"><summary><h3>Streaming services</h3></summary><section>
             <p class="muted small">Pick the services you have. The same for both of you. Only these services are shown, and Help me pick only suggests things on them. Pick none to show all.</p>
             <div id="svcOthers"></div>
             <input id="svcFilter" type="search" placeholder="Find a service…" autocomplete="off">
             <div id="svcList"></div>
-          </section>
+          </section></details>
         </div>
       </div>`;
     $("#svcFilter").oninput = (e) => { svcQuery = e.target.value; renderSettings(); };
@@ -1919,7 +1952,6 @@ function renderSettings() {
     <button class="btn danger wide" data-action="logout">Sign out</button>`;
   const tags = allTags();
   $("#labelsBox").innerHTML = `
-    <h3>Labels</h3>
     ${tags.length ? `<div class="svc-list">${tags.map(([tg, n]) => `
       <div class="label-row"><span>${esc(tg)} <span class="muted small">${n}</span></span>
         <span><button class="btn link small" data-action="renameTag" data-k="${esc(tg)}">Rename</button><button class="btn link small red" data-action="deleteTag" data-k="${esc(tg)}">Remove</button></span></div>`).join("")}</div>`
@@ -2711,6 +2743,7 @@ document.addEventListener("click", async (e) => {
     case "pickOpen": p.open = true; return render();
     case "pickClose": p.open = false; p.results = null; return render();
     case "pickSet": p[t.dataset.k] = t.dataset.v; p.results = null; return render();
+    case "pickDecade": { const v = t.dataset.v; p.decades = !v ? [] : p.decades.includes(v) ? p.decades.filter((d) => d !== v) : [...p.decades, v]; p.results = null; return render(); }
     case "pickMood": { const v = t.dataset.v; p.moods = !v ? [] : p.moods.includes(v) ? p.moods.filter((m) => m !== v) : [...p.moods, v]; p.results = null; return render(); }
     case "dismissNews": {
       for (const [k, x] of newOnServices().filter(([k2]) => k2 === kind)) updateDoc(ref(k, "mine", x.tmdbId), { newOn: deleteField() }).catch(() => {});
@@ -2722,8 +2755,8 @@ document.addEventListener("click", async (e) => {
     }
     case "pickToggle": p[t.dataset.k] = !p[t.dataset.k]; p.results = null; return render();
     case "pick": doPick(pickKind, t.dataset.scope || scopeHere()); return render();
-    case "skip": p.skipped.add(Number(id)); return render();
-    case "unskip": p.skipped.clear(); return render();
+    case "skip": p.skipped.add(Number(id)); saveSkipped(pickKind, p.skipped); return render();
+    case "unskip": p.skipped.clear(); saveSkipped(pickKind, p.skipped); return render();
 
     // Adding and sharing
     case "add": t.disabled = true; return addMine(kind, id, String(state.preview?.tmdbId) === String(id) ? state.preview : null);
@@ -2782,6 +2815,18 @@ document.addEventListener("click", async (e) => {
     case "resetEp": return save(kind, t.dataset.scope, id, { progress: { s: 0, e: 0 } });
 
     // Movies
+    case "logSeen": {
+      // From search: a movie you have already seen goes straight to Watched (the sheet opens so you can rate it)
+      if (get("movie", "mine", id)) return toast("Already in your lists");
+      t.disabled = true;
+      try {
+        const d = await K.movie.fetch(id);
+        await setDoc(ref("movie", "mine", id), { ...baseData(d), status: "seen", addedAt: Date.now(), seenAt: Date.now(), views: [todayISO()] });
+        toast(`${titleOf(d)} logged as seen. Rate it if you like!`);
+        openSheet("movie", id);
+      } catch (err) { t.disabled = false; toast("Could not log: " + err.message); }
+      return;
+    }
     case "seen": return save("movie", "mine", id, { status: "seen", seenAt: Date.now(), views: [todayISO()] }).then(() => toast("Marked as seen. Rate it if you like!"));
     case "seenAgain": {
       const m = get("movie", "mine", id);

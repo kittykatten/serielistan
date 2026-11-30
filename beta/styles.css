@@ -418,3 +418,14 @@ body[data-view="home"] .ptitle { font-size: 16px; }
   .hsec .rank { grid-template-columns: 1fr; }
 }
 .hsec.goals { border: 1px dashed var(--line); background: transparent; }
+
+/* v1.2 */
+.acts { display: flex; flex-direction: column; gap: 8px; align-items: center; align-self: center; }
+.add.ghost { background: var(--surface2); color: var(--good); }
+details.fold { background: var(--surface); border-radius: var(--radius); margin: 12px 0; }
+details.fold > summary { list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between; padding: 14px; }
+details.fold > summary::-webkit-details-marker { display: none; }
+.sheet details.fold > summary h3 { margin: 0; font-size: 15px; }
+details.fold > summary::after { content: "›"; font-size: 22px; line-height: 1; color: var(--muted); transform: rotate(90deg); transition: transform .15s; }
+details.fold[open] > summary::after { transform: rotate(-90deg); }
+.sheet details.fold > section { margin: 0; padding-top: 0; background: none; }
