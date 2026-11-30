@@ -1,7 +1,7 @@
 # Att göra längre fram
 
 ## Nästa version
-(tomt – v1.2 släppt 30 nov 2026)
+- Up next på startsidan: "one star" byter namn till "one vote" (ett ensamt "one star" låter som ett dåligt betyg).
 
 ## Senare
 - Film: mål för 2027 – ett mängdmål och kvalitativa mål (typer av filmer). Plats finns på startsidan.
