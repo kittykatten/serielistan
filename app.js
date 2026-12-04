@@ -79,7 +79,7 @@ if (!configured) {
 }
 
 // Keep in step with VERSION in sw.js. Shown in the menu so you can check you have the latest.
-const APP_VERSION = "v1.2 (v59)";
+const APP_VERSION = "v1.2.1 (v60)";
 
 // Look for a new version on every start and when the app comes back to the foreground.
 // When a new service worker takes over, reload once so the new files are used.
@@ -958,11 +958,22 @@ function pageTitle() {
 // Data updates can come in quick bursts (an import saves thousands of movies). Draw at most once per
 // animation frame, and only every couple of seconds while an import is saving, so the browser keeps up.
 let renderTimer = null;
+// While a dropdown is open, background updates (for example cast being filled in) wait until it closes.
+// Otherwise the page is drawn again under it and the dropdown snaps shut.
+let heldRender = false;
+const dropdownOpen = () => { const a = document.activeElement; return a?.tagName === "SELECT" && !!$("#main")?.contains(a); };
 function render() {
   if (renderTimer) return;
   const busy = typeof imp !== "undefined" && imp.phase === "applying";
-  renderTimer = setTimeout(() => requestAnimationFrame(() => { renderTimer = null; renderNow(); }), busy ? 2000 : 0);
+  renderTimer = setTimeout(() => requestAnimationFrame(() => {
+    renderTimer = null;
+    if (dropdownOpen()) { heldRender = true; return; }
+    renderNow();
+  }), busy ? 2000 : 0);
 }
+document.addEventListener("focusout", (e) => {
+  if (heldRender && e.target.tagName === "SELECT") { heldRender = false; setTimeout(render); }
+});
 function renderNow() {
   if (!$("#main")) return;
   const kind = state.mode;
@@ -1331,7 +1342,7 @@ function renderHome() {
     <div class="rank">${starred.slice(0, 6).map(([k, x], i) => `<div class="ritem" data-action="open" data-kind="${k}" data-id="${x.tmdbId}">
       <div class="rnum ${starCount(x) > 1 ? "first" : ""}">${i + 1}</div>
       <div class="mini">${x.poster ? `<img loading="lazy" src="${img(x.poster, "w92")}" alt="">` : ""}</div>
-      <div class="rtext"><b>${esc(titleOf(x))}</b><div class="muted small">${k === "tv" ? "Series" : "Movie"} · ${starCount(x) > 1 ? "starred by both" : "one star"}</div></div>
+      <div class="rtext"><b>${esc(titleOf(x))}</b><div class="muted small">${k === "tv" ? "Series" : "Movie"} · ${starCount(x) > 1 ? "Two votes" : "One vote"}</div></div>
     </div>`).join("")}</div>
   </section>`);
 
@@ -2536,6 +2547,7 @@ async function renameTag(from, to) {
 document.addEventListener("change", (e) => {
   const t = e.target.closest("[data-change]");
   if (!t) return;
+  if (t.tagName === "SELECT") t.blur(); // a choice is made: let the page show the result right away
   const f = state.filters[state.mode];
   if (t.dataset.change === "sort") { f.sort = t.value; if (f.sort === "random") shuffleKey.clear(); }
   if (t.dataset.change === "tagFilter") f.tag = t.value || null;

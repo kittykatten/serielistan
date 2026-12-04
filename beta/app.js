@@ -1342,7 +1342,7 @@ function renderHome() {
     <div class="rank">${starred.slice(0, 6).map(([k, x], i) => `<div class="ritem" data-action="open" data-kind="${k}" data-id="${x.tmdbId}">
       <div class="rnum ${starCount(x) > 1 ? "first" : ""}">${i + 1}</div>
       <div class="mini">${x.poster ? `<img loading="lazy" src="${img(x.poster, "w92")}" alt="">` : ""}</div>
-      <div class="rtext"><b>${esc(titleOf(x))}</b><div class="muted small">${k === "tv" ? "Series" : "Movie"} · ${starCount(x) > 1 ? "starred by both" : "one star"}</div></div>
+      <div class="rtext"><b>${esc(titleOf(x))}</b><div class="muted small">${k === "tv" ? "Series" : "Movie"} · ${starCount(x) > 1 ? "Two votes" : "One vote"}</div></div>
     </div>`).join("")}</div>
   </section>`);
 

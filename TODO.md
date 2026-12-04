@@ -1,7 +1,7 @@
 # Att göra längre fram
 
 ## Nästa version
-- Up next på startsidan: "one star" blir "One vote" och "starred by both" blir "Two votes".
+(tomt – v1.2.1 släppt 4 dec 2026)
 
 ## Senare
 - Film: mål för 2027 – ett mängdmål och kvalitativa mål (typer av filmer). Plats finns på startsidan.
