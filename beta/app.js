@@ -79,7 +79,7 @@ if (!configured) {
 }
 
 // Keep in step with VERSION in sw.js. Shown in the menu so you can check you have the latest.
-const APP_VERSION = "v1.2.1 beta (v60)";
+const APP_VERSION = "v1.2.2 beta (v61)";
 
 // Look for a new version on every start and when the app comes back to the foreground.
 // When a new service worker takes over, reload once so the new files are used.
@@ -962,12 +962,21 @@ let renderTimer = null;
 // Otherwise the page is drawn again under it and the dropdown snaps shut.
 let heldRender = false;
 const dropdownOpen = () => { const a = document.activeElement; return a?.tagName === "SELECT" && !!$("#main")?.contains(a); };
+// The same while a finger or mouse button is down: a button drawn again between press and release
+// never gets the click, so the menu felt dead while things were updated in the background.
+let pressing = false;
+document.addEventListener("pointerdown", () => { pressing = true; }, true);
+const release = () => { if (!pressing) return; pressing = false; if (heldRender) { heldRender = false; setTimeout(render); } };
+document.addEventListener("pointerup", () => setTimeout(release), true);
+document.addEventListener("pointercancel", release, true);
+// Only replace a part of the page when it has actually changed
+const setHTML = (el, html) => { if (el && el.__html !== html) { el.innerHTML = html; el.__html = html; } };
 function render() {
   if (renderTimer) return;
   const busy = typeof imp !== "undefined" && imp.phase === "applying";
   renderTimer = setTimeout(() => requestAnimationFrame(() => {
     renderTimer = null;
-    if (dropdownOpen()) { heldRender = true; return; }
+    if (dropdownOpen() || pressing) { heldRender = true; return; }
     renderNow();
   }), busy ? 2000 : 0);
 }
@@ -979,12 +988,12 @@ function renderNow() {
   const kind = state.mode;
   const av = $(".avatar");
   if (av) av.textContent = (myName() || "?").slice(0, 1).toUpperCase();
-  $("#side").innerHTML = navHtml();
-  $("#tabbar").innerHTML = tabbarHtml();
-  $("#modeSeg").innerHTML = modeSegHtml();
+  setHTML($("#side"), navHtml());
+  setHTML($("#tabbar"), tabbarHtml());
+  setHTML($("#modeSeg"), modeSegHtml());
   $("#modeSeg").hidden = state.view !== "list";
   document.body.dataset.view = state.view;
-  $("#moreSheet").innerHTML = moreSheetHtml();
+  setHTML($("#moreSheet"), moreSheetHtml());
   $("#ptitle").textContent = pageTitle();
   $("#gsearchWrap").classList.toggle("open", state.searchOpen || !!state.gq);
   renderStarDialog();
