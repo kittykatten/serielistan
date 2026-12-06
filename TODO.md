@@ -1,8 +1,7 @@
 # Att göra längre fram
 
 ## Nästa version
-(i v1.3 beta, v63: Waiting for Jerry-filter, already watching together med NEW, Watching sorterat efter senast sedda avsnitt, hopsamlade bakgrundsuppdateringar.
-Plus klickfixen från v1.2.2.)
+(tomt – v1.3 släppt 6 dec 2026)
 
 ## Senare
 - Film: mål för 2027 – ett mängdmål och kvalitativa mål (typer av filmer). Plats finns på startsidan.

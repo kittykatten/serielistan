@@ -79,7 +79,7 @@ if (!configured) {
 }
 
 // Keep in step with VERSION in sw.js. Shown in the menu so you can check you have the latest.
-const APP_VERSION = "v1.2.1 (v60)";
+const APP_VERSION = "v1.3 (v63)";
 
 // Look for a new version on every start and when the app comes back to the foreground.
 // When a new service worker takes over, reload once so the new files are used.
@@ -549,6 +549,8 @@ const myMovieRef = (id) => ref("movie", "mine", id);
 
 // ---------- Votes ----------
 const awaitsMyVote = (x) => x.interest?.[state.user.uid] === undefined;
+// You have voted, but the other one has not answered yet (what you suggested and are waiting for)
+const awaitsOthers = (x) => !awaitsMyVote(x) && members().some((m) => m.uid !== state.user.uid && x.interest?.[m.uid] === undefined);
 const thumbsTotal = (x) => members().reduce((sum, m) => sum + (x.interest?.[m.uid] ?? 0), 0);
 const isOurs = (x) => thumbsTotal(x) >= OURS_MIN;
 const isMaybeLater = (x) => {
@@ -635,7 +637,7 @@ function startListening() {
       unsubs.push(onSnapshot(collection(db, ...path), (snap) => {
         state.data[kind][scope] = snap.docs.map((d) => d.data());
         state.loaded[kind][scope] = true;
-        render();
+        renderSoon();
         afterLoad();
       }, (err) => {
         state.err[kind] = err;
@@ -703,7 +705,7 @@ function afterLoad() {
   scheduleOverlap();
   if (!startedBackgroundWork) {
     startedBackgroundWork = true;
-    migrate().then(() => refreshStale()).then(() => checkNewOnServices());
+    migrate().then(() => inBackground(refreshStale)).then(() => inBackground(checkNewOnServices));
   }
   syncTogether();
 }
@@ -854,6 +856,14 @@ async function suggest(kind, id, data = null) {
   } catch (err) { toast("Could not share: " + err.message); }
 }
 
+// Watching is sorted by the last episode marked (by either of you, for series you watch together).
+// Changing thumbs, stars or labels does not move a series. Older series without it use the last change.
+const lastWatched = (x) => x.lastEpAt || x.updatedAt || 0;
+// NEW: a series the other one put straight into watching together. Gone when you open it,
+// mark an episode, or after 7 days.
+const isNew = (x) => { const t = x.newFor?.[state.user.uid]; return !!t && Date.now() - t < 7 * DAY; };
+const clearNew = (scope, x) => (scope === "ours" && x?.newFor?.[state.user.uid] ? { [`newFor.${state.user.uid}`]: deleteField() } : {});
+
 // Watching, but every aired episode is watched: shown under Watched until new episodes air.
 const caughtUp = (show) => show.status === "watching" && seasonsOf(show).length > 0 && !nextEp(show);
 
@@ -861,7 +871,7 @@ function advance(kind, scope, id) {
   const show = get(kind, scope, id);
   const n = show && nextEp(show);
   if (!n) return;
-  const patch = { progress: { s: n.s, e: n.e } };
+  const patch = { progress: { s: n.s, e: n.e }, lastEpAt: Date.now(), ...clearNew(scope, show) };
   if (show.status !== "watching") patch.status = "watching";
   if (scope === "ours" && show.status === "want") patch.stars = deleteField(); // started watching: stars are freed
   const after = nextEp({ ...show, progress: n });
@@ -958,16 +968,36 @@ function pageTitle() {
 // Data updates can come in quick bursts (an import saves thousands of movies). Draw at most once per
 // animation frame, and only every couple of seconds while an import is saving, so the browser keeps up.
 let renderTimer = null;
+// While the app updates things in the background after start, data changes are drawn at most every 1.5 s
+// instead of once per series or movie. What you do yourself is still drawn right away.
+let bgWork = 0, soonTimer = null;
+function renderSoon() {
+  if (!bgWork) return render();
+  if (!soonTimer) soonTimer = setTimeout(() => { soonTimer = null; render(); }, 1500);
+}
+async function inBackground(job) {
+  bgWork++;
+  try { return await job(); } finally { bgWork--; render(); }
+}
 // While a dropdown is open, background updates (for example cast being filled in) wait until it closes.
 // Otherwise the page is drawn again under it and the dropdown snaps shut.
 let heldRender = false;
 const dropdownOpen = () => { const a = document.activeElement; return a?.tagName === "SELECT" && !!$("#main")?.contains(a); };
+// The same while a finger or mouse button is down: a button drawn again between press and release
+// never gets the click, so the menu felt dead while things were updated in the background.
+let pressing = false;
+document.addEventListener("pointerdown", () => { pressing = true; }, true);
+const release = () => { if (!pressing) return; pressing = false; if (heldRender) { heldRender = false; setTimeout(render); } };
+document.addEventListener("pointerup", () => setTimeout(release), true);
+document.addEventListener("pointercancel", release, true);
+// Only replace a part of the page when it has actually changed
+const setHTML = (el, html) => { if (el && el.__html !== html) { el.innerHTML = html; el.__html = html; } };
 function render() {
   if (renderTimer) return;
   const busy = typeof imp !== "undefined" && imp.phase === "applying";
   renderTimer = setTimeout(() => requestAnimationFrame(() => {
     renderTimer = null;
-    if (dropdownOpen()) { heldRender = true; return; }
+    if (dropdownOpen() || pressing) { heldRender = true; return; }
     renderNow();
   }), busy ? 2000 : 0);
 }
@@ -979,12 +1009,12 @@ function renderNow() {
   const kind = state.mode;
   const av = $(".avatar");
   if (av) av.textContent = (myName() || "?").slice(0, 1).toUpperCase();
-  $("#side").innerHTML = navHtml();
-  $("#tabbar").innerHTML = tabbarHtml();
-  $("#modeSeg").innerHTML = modeSegHtml();
+  setHTML($("#side"), navHtml());
+  setHTML($("#tabbar"), tabbarHtml());
+  setHTML($("#modeSeg"), modeSegHtml());
   $("#modeSeg").hidden = state.view !== "list";
   document.body.dataset.view = state.view;
-  $("#moreSheet").innerHTML = moreSheetHtml();
+  setHTML($("#moreSheet"), moreSheetHtml());
   $("#ptitle").textContent = pageTitle();
   $("#gsearchWrap").classList.toggle("open", state.searchOpen || !!state.gq);
   renderStarDialog();
@@ -1068,6 +1098,7 @@ function card(kind, x, scope, { skip = false, label = null } = {}) {
   if (scope === "mine" && x.status === "want" && othersWith(kind, id).length && !get(kind, "ours", id)) {
     pills.push(`<span class="pill good">${esc(othersWith(kind, id).join(" & "))} too</span>`);
   }
+  if (kind === "tv" && scope === "ours" && isNew(x)) pills.unshift(`<span class="pill new">New</span>`);
   if (x.status === "watching" && kind === "tv") {
     const n = nextEp(x);
     const { total, seen } = episodeCounts(x);
@@ -1217,10 +1248,12 @@ function renderOurWatchlist(kind) {
   if (f === "later") items = items.filter(isMaybeLater);
   if (f === "pending" && !pendingVotes(kind).length) f = state.ourFilter[kind] = "all"; // all voted: show everything
   if (f === "pending") items = items.filter(awaitsMyVote);
+  if (f === "theirs") items = items.filter(awaitsOthers);
   items.sort((a, b) => isOurs(b) - isOurs(a) || isMaybeLater(b) - isMaybeLater(a) || interestScore(b) - interestScore(a) || (b.suggestedAt || b.addedAt || 0) - (a.suggestedAt || a.addedAt || 0));
   const pending = pendingVotes(kind).length;
-  const chips = [["all", "All"], ["both", "Watch together"], ["later", "Maybe later"], ["pending", "Waiting for me"]]
-    .map(([k, l]) => `<button class="chip ${f === k ? "on" : ""}" data-action="ourFilter" data-f="${k}">${l}${k === "pending" && pending ? ` <span class="chip-count">${pending}</span>` : ""}</button>`).join("");
+  const theirs = list(kind, "ours").filter((x) => x.status === "want" && awaitsOthers(x)).length;
+  const chips = [["all", "All"], ["both", "Watch together"], ["later", "Maybe later"], ["pending", "Waiting for me"], ["theirs", `Waiting for ${otherNames() || "the other one"}`]]
+    .map(([k, l]) => `<button class="chip ${f === k ? "on" : ""}" data-action="ourFilter" data-f="${esc(k)}">${esc(l)}${k === "pending" && pending ? ` <span class="chip-count">${pending}</span>` : ""}${k === "theirs" && theirs ? ` <span class="muted">${theirs}</span>` : ""}</button>`).join("");
   const empty = f === "all"
     ? `Nothing shared yet. Open a ${K[kind].noun} in My stuff and tap <b>Suggest to ${esc(otherNames() || "watch together")}</b>.`
     : "Nothing matches this filter.";
@@ -1328,7 +1361,7 @@ function renderHome() {
   // Continue watching (series)
   const watching = [...list("tv", "ours").filter((x) => x.status === "watching" && !caughtUp(x)).map((x) => [x, "ours"]),
     ...list("tv", "mine").filter((x) => x.status === "watching" && !caughtUp(x) && !oursActive("tv", x.tmdbId)).map((x) => [x, "mine"])]
-    .sort(([a], [b]) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    .sort(([a], [b]) => lastWatched(b) - lastWatched(a));
   if (watching.length) sections.push(`<section class="hsec wide">
     <h2>${icon("play", 18)} Continue watching <button class="btn link small" data-action="nav" data-kind="tv" data-tab="watching">All</button></h2>
     <div class="list">${watching.slice(0, 4).map(([x, sc]) => card("tv", x, sc, { label: sc === "ours" ? `<span class="pill good">Together</span>` : `<span class="pill later">Just me</span>` })).join("")}</div>
@@ -1405,7 +1438,7 @@ function renderWatching(kind) {
   const ours = list(kind, "ours").filter((x) => x.status === "watching" && !caughtUp(x));
   const mine = list(kind, "mine").filter((x) => x.status === "watching" && !caughtUp(x) && !oursActive(kind, x.tmdbId));
   const items = [...ours.map((x) => [x, "ours"]), ...mine.map((x) => [x, "mine"])]
-    .sort(([a], [b]) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    .sort(([a], [b]) => lastWatched(b) - lastWatched(a));
   main.innerHTML = pageH1("Series · Watching") + (items.length
     ? `<div class="list">${items.map(([x, s]) => card(kind, x, s, { label: s === "ours" ? `<span class="pill good">Together</span>` : `<span class="pill later">Just me</span>` })).join("")}</div>`
     : `<p class="empty">Nothing on right now. Pick a series from <b>Watchlist</b>.</p>`);
@@ -1608,6 +1641,8 @@ function openSheet(kind, id) {
   id = String(id);
   state.open = { kind, id };
   state.preview = null;
+  const o = kind === "tv" && get(kind, "ours", id);
+  if (o && isNew(o)) updateDoc(ref(kind, "ours", id), clearNew("ours", o)).catch(() => {});
   const x = get(kind, activeScope(kind, id) || "mine", id);
   state.sheetSeason = kind === "tv" && x ? (nextEp(x)?.s || x.progress?.s || seasonsOf(x)[0]?.n || 1) : null;
   history.pushState({ sheet: id }, "");
@@ -1717,13 +1752,14 @@ function renderSheet() {
         <h3>Watch together?</h3>
         ${othersWith(kind, id).length ? `<p class="small">${icon("bulb", 16)} <b>${esc(othersWith(kind, id).join(" & "))}</b> also has this on their watchlist.</p>` : ""}
         <button class="btn wide" data-action="suggest">${icon("users", 18)} Suggest to ${esc(others || "watch together")}</button>
+        ${kind === "tv" ? `<button class="btn wide" data-action="watchingTogether">${icon("play", 18)} We're already watching this together</button>` : ""}
         <p class="muted small">Only this ${K[kind].noun} is shared. The rest of your lists stay private.</p>
       </section>`;
   } else {
     const by = ours.suggestedBy || ours.addedBy;
     ourBlock = `
       <section>
-        <h3>Our stuff ${by ? `<span class="muted small">Suggested by ${esc(state.users[by]?.name || "?")}</span>` : ""}</h3>
+        <h3>Our stuff ${by ? `<span class="muted small">${ours.suggestedBy ? "Suggested" : "Added"} by ${esc(state.users[by]?.name || "?")}</span>` : ""}</h3>
         ${ours.status === "want" ? `
           ${members().map((m) => {
             const v = ours.interest?.[m.uid];
@@ -2612,7 +2648,7 @@ document.addEventListener("click", async (e) => {
       if (state.settingsOk) await setDoc(doc(db, "settings", "shared"), { ...me, ...patch }, { merge: true }).catch((err) => toast("Could not save: " + err.message));
       else await updateDoc(doc(db, "users", uid), patch).catch((err) => toast("Could not save: " + err.message));
       // A new foreign service means stored streaming info must be fetched again.
-      if (patch.foreign) { refreshStale(); toast("Updating streaming info…"); }
+      if (patch.foreign) { inBackground(refreshStale); toast("Updating streaming info…"); }
       return;
     }
     case "svcRegion": svcRegion = t.dataset.r; loadRegionServices(svcRegion); return renderSettings();
@@ -2773,6 +2809,25 @@ document.addEventListener("click", async (e) => {
     // Adding and sharing
     case "add": t.disabled = true; return addMine(kind, id, String(state.preview?.tmdbId) === String(id) ? state.preview : null);
     case "suggest": return suggest(kind, id);
+    case "watchingTogether": {
+      // Straight into Our stuff as Watching: no suggestion, no vote. Counts as two thumbs from both.
+      // Episodes are shared, so whoever adds it sets where you are, for both of you.
+      const mine = get("tv", "mine", id);
+      const base = mine || (String(state.preview?.tmdbId) === String(id) ? state.preview : null);
+      if (!base || get("tv", "ours", id)) return;
+      const others = members().filter((m) => m.uid !== uid);
+      const keep = mine && (mine.status === "watching" || mine.status === "done") ? mine.progress : null;
+      try {
+        await setDoc(ref("tv", "ours", id), {
+          ...baseData(base), status: "watching", progress: keep || { s: 0, e: 0 },
+          interest: Object.fromEntries(members().map((m) => [m.uid, 2])),
+          addedBy: uid, addedAt: Date.now(), updatedAt: Date.now(), lastEpAt: Date.now(),
+          newFor: Object.fromEntries(others.map((m) => [m.uid, Date.now()])),
+        });
+        toast(keep ? "Watching together. Your episodes came along." : "Watching together. Mark where you are below.");
+      } catch (err) { toast("Could not add: " + err.message); }
+      return;
+    }
     case "vote": {
       const v = Number(t.dataset.v);
       const cur = get(kind, "ours", id)?.interest?.[uid];
@@ -2819,7 +2874,7 @@ document.addEventListener("click", async (e) => {
           progress = prev ? { s: prev.n, e: prev.eps } : { s: 0, e: 0 };
         }
       }
-      const patch = { progress };
+      const patch = { progress, lastEpAt: Date.now(), ...clearNew(scope, show) };
       if (show.status === "want" || show.status === "done") patch.status = "watching";
       if (scope === "ours" && show.status === "want") patch.stars = deleteField();
       return save(kind, scope, id, patch);
