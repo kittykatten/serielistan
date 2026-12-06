@@ -7,8 +7,11 @@
   (räknas som två tummar från båda). Avsnittsläget är gemensamt, så den som lägger in anger var ni är och det gäller för båda.
   Valfritt per serie, vanliga förslag finns kvar. Knappen finns på seriesidan (från sökningen och från My stuff).
   Om serien redan ligger i ens egna listor flyttas avsnittsläget med.
-  Den andra ser serien märkt NEW under Watching (och på startsidan) tills hen öppnat den eller tittat på ett avsnitt.
+  Den andra ser serien märkt NEW under Watching (och på startsidan) tills hen öppnat den eller tittat på ett avsnitt, dock högst 7 dagar.
   Bara för serier, inte filmer.
+
+- Serier, Watching (och Continue watching på startsidan): sortera efter senast sedda avsnitt. Ny tidsstämpel som bara sätts när ett avsnitt
+  markeras (av någon av er, för delade serier), inte när man ändrar tummar, stjärnor eller etiketter. Nyinlagda serier hamnar överst tills vidare.
 
 ## Senare
 - Film: mål för 2027 – ett mängdmål och kvalitativa mål (typer av filmer). Plats finns på startsidan.
