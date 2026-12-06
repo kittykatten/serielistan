@@ -7,6 +7,8 @@
   (räknas som två tummar från båda). Avsnittsläget är gemensamt, så den som lägger in anger var ni är och det gäller för båda.
   Valfritt per serie, vanliga förslag finns kvar. Knappen finns på seriesidan (från sökningen och från My stuff).
   Om serien redan ligger i ens egna listor flyttas avsnittsläget med.
+  Den andra ser serien märkt NEW under Watching (och på startsidan) tills hen öppnat den eller tittat på ett avsnitt.
+  Bara för serier, inte filmer.
 
 ## Senare
 - Film: mål för 2027 – ett mängdmål och kvalitativa mål (typer av filmer). Plats finns på startsidan.
