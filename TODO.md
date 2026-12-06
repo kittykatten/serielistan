@@ -1,7 +1,7 @@
 # Att göra längre fram
 
 ## Nästa version
-(i v1.3 beta, v62: already watching together med NEW, Watching sorterat efter senast sedda avsnitt, hopsamlade bakgrundsuppdateringar.
+(i v1.3 beta, v63: Waiting for Jerry-filter, already watching together med NEW, Watching sorterat efter senast sedda avsnitt, hopsamlade bakgrundsuppdateringar.
 Plus klickfixen från v1.2.2.)
 
 ## Senare

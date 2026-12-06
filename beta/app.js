@@ -79,7 +79,7 @@ if (!configured) {
 }
 
 // Keep in step with VERSION in sw.js. Shown in the menu so you can check you have the latest.
-const APP_VERSION = "v1.3 beta (v62)";
+const APP_VERSION = "v1.3 beta (v63)";
 
 // Look for a new version on every start and when the app comes back to the foreground.
 // When a new service worker takes over, reload once so the new files are used.
@@ -549,6 +549,8 @@ const myMovieRef = (id) => ref("movie", "mine", id);
 
 // ---------- Votes ----------
 const awaitsMyVote = (x) => x.interest?.[state.user.uid] === undefined;
+// You have voted, but the other one has not answered yet (what you suggested and are waiting for)
+const awaitsOthers = (x) => !awaitsMyVote(x) && members().some((m) => m.uid !== state.user.uid && x.interest?.[m.uid] === undefined);
 const thumbsTotal = (x) => members().reduce((sum, m) => sum + (x.interest?.[m.uid] ?? 0), 0);
 const isOurs = (x) => thumbsTotal(x) >= OURS_MIN;
 const isMaybeLater = (x) => {
@@ -1246,10 +1248,12 @@ function renderOurWatchlist(kind) {
   if (f === "later") items = items.filter(isMaybeLater);
   if (f === "pending" && !pendingVotes(kind).length) f = state.ourFilter[kind] = "all"; // all voted: show everything
   if (f === "pending") items = items.filter(awaitsMyVote);
+  if (f === "theirs") items = items.filter(awaitsOthers);
   items.sort((a, b) => isOurs(b) - isOurs(a) || isMaybeLater(b) - isMaybeLater(a) || interestScore(b) - interestScore(a) || (b.suggestedAt || b.addedAt || 0) - (a.suggestedAt || a.addedAt || 0));
   const pending = pendingVotes(kind).length;
-  const chips = [["all", "All"], ["both", "Watch together"], ["later", "Maybe later"], ["pending", "Waiting for me"]]
-    .map(([k, l]) => `<button class="chip ${f === k ? "on" : ""}" data-action="ourFilter" data-f="${k}">${l}${k === "pending" && pending ? ` <span class="chip-count">${pending}</span>` : ""}</button>`).join("");
+  const theirs = list(kind, "ours").filter((x) => x.status === "want" && awaitsOthers(x)).length;
+  const chips = [["all", "All"], ["both", "Watch together"], ["later", "Maybe later"], ["pending", "Waiting for me"], ["theirs", `Waiting for ${otherNames() || "the other one"}`]]
+    .map(([k, l]) => `<button class="chip ${f === k ? "on" : ""}" data-action="ourFilter" data-f="${esc(k)}">${esc(l)}${k === "pending" && pending ? ` <span class="chip-count">${pending}</span>` : ""}${k === "theirs" && theirs ? ` <span class="muted">${theirs}</span>` : ""}</button>`).join("");
   const empty = f === "all"
     ? `Nothing shared yet. Open a ${K[kind].noun} in My stuff and tap <b>Suggest to ${esc(otherNames() || "watch together")}</b>.`
     : "Nothing matches this filter.";
