@@ -428,3 +428,4 @@ details.fold > summary::-webkit-details-marker { display: none; }
 details.fold > summary::after { content: "›"; font-size: 22px; line-height: 1; color: var(--muted); transform: rotate(90deg); transition: transform .15s; }
 details.fold[open] > summary::after { transform: rotate(-90deg); }
 .sheet details.fold > section { margin: 0; padding-top: 0; background: none; }
+.pill.new { background: linear-gradient(135deg, var(--accent), var(--accent2)); color: #2a120a; text-transform: uppercase; letter-spacing: 0.04em; margin-right: 4px; }
