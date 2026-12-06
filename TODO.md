@@ -1,7 +1,7 @@
 # Att göra längre fram
 
 ## Nästa version
-(tomt – v1.2.1 släppt 4 dec 2026)
+- Samla ihop bakgrundsuppdateringarna efter start, så att sidan ritas om högst en gång med några sekunders mellanrum i stället för en gång per film eller serie. (v1.2.2 i betan rättar redan klicken; det här minskar onödigt arbete.)
 
 ## Senare
 - Film: mål för 2027 – ett mängdmål och kvalitativa mål (typer av filmer). Plats finns på startsidan.
@@ -13,6 +13,7 @@
 - Publikt repo: ta bort e-postadresserna ur firestore.rules (och historiken), eller flytta till Firebase Hosting med privat repo.
 
 ## Struket
+- Jämförelse av Sett-fliken (580) mot appens sedda filmer (761).
 - "Seen it" / Log as seen från sökningen (tillförde inte tillräckligt).
 - GFF-läge (tillförde inget utöver datum och "Use GFF…"-knappen som redan finns).
 
