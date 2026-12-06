@@ -3,6 +3,11 @@
 ## Nästa version
 - Samla ihop bakgrundsuppdateringarna efter start, så att sidan ritas om högst en gång med några sekunders mellanrum i stället för en gång per film eller serie. (v1.2.2 i betan rättar redan klicken; det här minskar onödigt arbete.)
 
+- Serier: läget "We're already watching this together". En av er lägger in en serie direkt i Our stuff som Watching, utan förslag och röstning
+  (räknas som två tummar från båda). Avsnittsläget är gemensamt, så den som lägger in anger var ni är och det gäller för båda.
+  Valfritt per serie, vanliga förslag finns kvar. Knappen finns på seriesidan (från sökningen och från My stuff).
+  Om serien redan ligger i ens egna listor flyttas avsnittsläget med.
+
 ## Senare
 - Film: mål för 2027 – ett mängdmål och kvalitativa mål (typer av filmer). Plats finns på startsidan.
 - Film: export till Letterboxd så att dagboken där kan hållas uppdaterad.
