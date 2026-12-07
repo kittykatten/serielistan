@@ -429,3 +429,6 @@ details.fold > summary::after { content: "›"; font-size: 22px; line-height: 1;
 details.fold[open] > summary::after { transform: rotate(-90deg); }
 .sheet details.fold > section { margin: 0; padding-top: 0; background: none; }
 .pill.new { background: linear-gradient(135deg, var(--accent), var(--accent2)); color: #2a120a; text-transform: uppercase; letter-spacing: 0.04em; margin-right: 4px; }
+.sheet select.field { width: 100%; max-width: none; font-size: 15px; background: var(--surface2); border-radius: 12px; padding: 12px 14px; }
+.sheet select.field:focus { border-color: var(--accent); outline: none; }
+.where-new { margin-top: 8px; }

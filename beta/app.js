@@ -79,7 +79,7 @@ if (!configured) {
 }
 
 // Keep in step with VERSION in sw.js. Shown in the menu so you can check you have the latest.
-const APP_VERSION = "v1.3 beta (v63)";
+const APP_VERSION = "v1.3.1 beta (v64)";
 
 // Look for a new version on every start and when the app comes back to the foreground.
 // When a new service worker takes over, reload once so the new files are used.
@@ -1681,11 +1681,35 @@ function movieStars(r) {
 
 const STATUS_BTNS = { tv: [["want", "Watchlist"], ["watching", "Watching"], ["done", "Finished"], ["dropped", "Dropped"]] };
 
+// "Where did you watch it?": a dropdown with the places you have used before, and "New place…" last
+function whereField(cur) {
+  const places = [...new Set(list("movie", "mine").map((m) => m.where).filter(Boolean))].sort((a, b) => a.localeCompare(b, "sv"));
+  return `<select id="whereSel" class="field">
+      <option value="" ${cur ? "" : "selected"}>Not set</option>
+      ${places.map((w) => `<option value="${esc(w)}" ${w === cur ? "selected" : ""}>${esc(w)}</option>`).join("")}
+      <option value="__new">New place…</option>
+    </select>
+    <input id="whereText" class="where-new" hidden placeholder="Name of the new place, for example Bio, Roy" autocomplete="off">`;
+}
+// A place is saved as soon as you pick it (or when you leave the field for a new place)
+document.addEventListener("change", (e) => {
+  const id = state.open?.id;
+  if (!id || (e.target.id !== "whereSel" && e.target.id !== "whereText")) return;
+  if (e.target.id === "whereSel") {
+    const input = $("#whereText");
+    input.hidden = e.target.value !== "__new";
+    if (!input.hidden) return input.focus();
+  }
+  const v = (e.target.id === "whereSel" ? e.target.value : e.target.value).trim();
+  if (e.target.id === "whereText" && !v) return;
+  save("movie", "mine", id, { where: v || deleteField() }).then(() => toast(v ? `Saved: ${v}` : "Place removed"));
+});
+
 function renderSheet() {
   const el = $("#sheet");
   if (!state.open) return;
   // Do not redraw while you are typing a comment (the text would be lost)
-  if (["reviewText", "whereText", "seenDate", "noteText"].includes(document.activeElement?.id)) return;
+  if (["reviewText", "whereText", "whereSel", "seenDate", "noteText"].includes(document.activeElement?.id)) return;
   const { kind, id } = state.open;
   const mine = get(kind, "mine", id), ours = get(kind, "ours", id);
   const scope = activeScope(kind, id);
@@ -1730,8 +1754,7 @@ function renderSheet() {
         <label class="field-label" for="seenDate">${mine.views?.length > 1 ? "Date of the latest viewing" : "When did you see it?"}</label>
         <input id="seenDate" inputmode="numeric" placeholder="YYYY-MM-DD" pattern="\\d{4}-\\d{2}-\\d{2}" value="${esc(lastView(mine) || "")}" autocomplete="off">
         <label class="field-label" for="whereText">Where did you watch it?</label>
-        <input id="whereText" list="wherePlaces" value="${esc(mine.where || "")}" placeholder="For example Bio, Roy or Netflix" autocomplete="off">
-        <datalist id="wherePlaces">${[...new Set(list("movie", "mine").map((m) => m.where).filter(Boolean))].sort().map((w) => `<option value="${esc(w)}">`).join("")}</datalist>
+        ${whereField(mine.where)}
         <label class="field-label" for="noteText">Note <span class="muted">(for example GFF2026#21 if you saw it at the festival)</span></label>
         <input id="noteText" value="${esc(mine.note || "")}" placeholder="Note" autocomplete="off">
         ${!mine.note ? `<button class="chip small" data-action="useGffNumber">Use ${esc(nextGffNote())}</button>` : ""}
@@ -2659,7 +2682,8 @@ document.addEventListener("click", async (e) => {
     case "useGffNumber": { const el = $("#noteText"); if (el) { el.value = nextGffNote(); el.focus(); } t.remove(); return; }
     case "saveReview": {
       const text = $("#reviewText")?.value.trim() || "";
-      const where = $("#whereText")?.value.trim() || "";
+      const sel = $("#whereSel")?.value || "";
+      const where = (sel === "__new" ? $("#whereText")?.value : sel)?.trim() || "";
       const date = ($("#seenDate")?.value || "").trim();
       if (date && (!/^\d{4}-\d{2}-\d{2}$/.test(date) || isNaN(new Date(date + "T12:00:00")) || date > todayISO())) {
         return toast("Write the date as YYYY-MM-DD, for example 2026-01-25");

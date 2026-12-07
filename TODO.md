@@ -1,7 +1,7 @@
 # Att göra längre fram
 
 ## Nästa version
-- Film, sedd: "Where did you watch it?" blir en riktig rullgardin (som de andra i appen) med dina tidigare platser i bokstavsordning, plus "New place…" sist som öppnar ett textfält. Platserna ändras inte, bara hur man väljer.
+- (I v1.3.1 beta, v64) Film, sedd: "Where did you watch it?" blir en riktig rullgardin (som de andra i appen) med dina tidigare platser i bokstavsordning, plus "New place…" sist som öppnar ett textfält. Platserna ändras inte, bara hur man väljer.
 
 ## Senare
 - Film: mål för 2027 – ett mängdmål och kvalitativa mål (typer av filmer). Plats finns på startsidan.
