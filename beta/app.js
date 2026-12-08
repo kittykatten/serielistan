@@ -83,7 +83,7 @@ if (!configured) {
 }
 
 // Keep in step with VERSION in sw.js. Shown in the menu so you can check you have the latest.
-const APP_VERSION = "v1.4 beta (v80)";
+const APP_VERSION = "v1.4 beta (v81)";
 
 // Look for a new version on every start and when the app comes back to the foreground.
 // When a new service worker takes over, reload once so the new files are used.
@@ -785,8 +785,13 @@ async function migrate() {
     movingIds.add(from);
     replaceMovie(from, to, false).catch((err) => { movingIds.delete(from); console.warn("Fix failed", err); });
   }
-  // Dr. Horrible's Sing-Along Blog is a series on TMDB, not a movie
-  const SERIES_NOT_MOVIES = { 337374: 5739 };
+  // Under an hour, but you keep them as movies: Time to Pause, The Elephant Whisperers, Host, Leva tills jag dör
+  for (const mid of [785338, 1041580, 723072, 1010857]) {
+    const m = get("movie", "mine", mid);
+    if (m && !m.notShort) updateDoc(ref("movie", "mine", mid), { notShort: true }).catch(() => {});
+  }
+  // Series on TMDB, not movies: Dr. Horrible's Sing-Along Blog, and Faithless (Trolösa) which keeps its GFF label
+  const SERIES_NOT_MOVIES = { 337374: 5739, 1369405: 261551 };
   for (const [mid, tvId] of Object.entries(SERIES_NOT_MOVIES)) {
     const m = get("movie", "mine", mid);
     if (!m || movingIds.has(mid)) continue;

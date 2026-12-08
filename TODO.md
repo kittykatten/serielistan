@@ -1,7 +1,7 @@
 # Att göra längre fram
 
 ## Nästa version
-Allt nedan finns i v1.4 beta (v80), väntar på test och släpp:
+Allt nedan finns i v1.4 beta (v81), väntar på test och släpp:
 - Where did you watch it? som rullgardin med New place… (sparas direkt)
 - Mål: 50 filmer utan GFF + delmål (1 animerad, 1 dokumentär, 5 ej engelska, 2 på bio, 1 före 1983). Startsidan och Stats. Går att ändra under Stats → Edit goals.
 - Stats Per year: filmer och timmar per månad, med och utan GFF. Tabeller i hela timmar, stora rutor i timmar och minuter.
@@ -17,6 +17,7 @@ Allt nedan finns i v1.4 beta (v80), väntar på test och släpp:
 - Stats heter Statistics och har väljaren All / Without GFF / GFF only (GFF-fliken borttagen, GFF-vyn ligger under GFF only). Ingen sökruta på Statistics.
 - Rättning av felmatchade filmer: importfil (serielistan-movie-fixes) med lista att bocka ur, byggd från Letterboxds egna TMDB-id. GFF-numret i början av Letterboxd-kommentarer flyttas till Note.
 - Kortfilm = under 60 min (som i arket). Shorts-sidan föreslår sådana filmer, med Move all och Keep as movie. Flytten känner igen kortfilmer på originaltitel, så svenska titlar från arket och engelska från Letterboxd blir inte dubbletter. sr (GFF 2024) rättas till Lea Hartlaubs sr.
+- Faithless (Trolösa) flyttas från filmernas watchlist till Series, utan tummar, med GFF 2025-label. Time to Pause, The Elephant Whisperers, Host och Leva tills jag dör behålls som film.
 - Inbyggda rättningar: Earthbound och Night Shift flyttas till kortfilmerna Jordbundna och Nattpass (betyg och kommentar följer med), Dr. Horrible flyttas till Series, GFF-nummer i kommentaren tas bort när Note redan har ett (Note gäller).
 - Wrong movie? i filmkortet: klistra in TMDB-länken eller sök på titel, så flyttas datum, betyg, plats, note, kommentar och labels till rätt film och den felaktiga tas bort.
 - Shorts (Movies → Shorts): egen logg och statistik för kortfilmer i users/{uid}/shorts, aldrig blandat med långfilmer. Logga med TMDB-sökning eller för hand. Import av fliken Kortfilmer (84 st). Filmer på 40 min eller kortare föreslås flyttas dit. Kräver ny Firestore-regel för shorts.
