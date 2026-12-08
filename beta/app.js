@@ -83,7 +83,7 @@ if (!configured) {
 }
 
 // Keep in step with VERSION in sw.js. Shown in the menu so you can check you have the latest.
-const APP_VERSION = "v1.4 beta (v77)";
+const APP_VERSION = "v1.4 beta (v78)";
 
 // Look for a new version on every start and when the app comes back to the foreground.
 // When a new service worker takes over, reload once so the new files are used.
@@ -744,6 +744,16 @@ async function migrate() {
     const n = (m.note || "").trim();
     const place = /^flygfilm$/i.test(n) || FLIGHT_IDS.includes(Number(m.tmdbId)) ? "Flygfilm" : /^iptv$/i.test(n) ? "IPTV" : null;
     if (place) updateDoc(ref("movie", "mine", m.tmdbId), { where: place, ...(n ? { note: deleteField() } : {}) }).catch(() => {});
+  }
+  // Letterboxd reviews that start with the festival number ("GFF2026#2" and then the text):
+  // the number belongs in Note. When Note already says something else, nothing is changed.
+  for (const m of list("movie", "mine")) {
+    const hit = /^\s*(GFF\s?\d{4}\s?#\s?\d+)\s*/i.exec(m.review || "");
+    if (!hit) continue;
+    const tag = hit[1].replace(/\s/g, "").toUpperCase(), note = (m.note || "").replace(/\s/g, "").toUpperCase();
+    if (note && note !== tag) continue;
+    const rest = m.review.slice(hit[0].length).trim();
+    updateDoc(ref("movie", "mine", m.tmdbId), { note: m.note || tag, review: rest || deleteField() }).catch(() => {});
   }
   // Corrections you confirmed: viewing dates
   const VIEW_FIXES = { 680813: ["2021-02-06", "2022-02-06"] }; // Flee, seen twice
@@ -2175,6 +2185,14 @@ function renderImport() {
       <button class="btn link small" data-action="importReset">Cancel</button>`;
   } else if (imp.phase === "applied") {
     body = `<p><b>Done.</b> ${imp.applied} movies updated or added.</p><button class="btn link small" data-action="importReset">Import another file</button>`;
+  } else if (imp.fixes) {
+    body = imp.fixes.length ? `<p>These <b>${imp.fixes.length}</b> movies were matched to the wrong title on TMDB. Your date, rating, place, note, comment and labels move to the right one. Untick any you want to keep as they are.</p>
+      <ul class="fix-list">${imp.fixes.map((f, i) => `<li><label><input type="checkbox" data-fix="${i}" ${imp.fixKeep[i] ? "checked" : ""}> <span><b>${esc(f.title)}</b><br><span class="muted small">Now: ${esc(f.now)}</span><br><span class="small">Right: ${esc(f.right)}</span></span></label></li>`).join("")}</ul>
+      <button class="btn primary wide" data-action="fixesApply">Fix ${imp.fixKeep.filter(Boolean).length} movie${imp.fixKeep.filter(Boolean).length === 1 ? "" : "s"}</button>
+      <button class="btn link small" data-action="importReset">Cancel</button>`
+      : `<p>Nothing to fix: none of the movies in the file are wrong in your list any more.</p><button class="btn link small" data-action="importReset">OK</button>`;
+  } else if (imp.fixesDone != null) {
+    body = `<p><b>Done.</b> ${imp.fixesDone} movies fixed.${imp.fixesFailed ? ` ${imp.fixesFailed} could not be fixed (TMDB did not answer), run the file again later.` : ""}</p><button class="btn link small" data-action="importReset">OK</button>`;
   } else if (imp.shorts) {
     body = `<p>The file has <b>${imp.shorts.length}</b> short films. They go to Shorts, not to your movies. Shorts you already have are filled in, not added twice.</p>
       <button class="btn primary wide" data-action="shortsImport">Save shorts</button>
@@ -2199,12 +2217,14 @@ function renderImport() {
   }
   box.innerHTML = `<h3>Import movies and shorts</h3>${body}`;
   box.querySelectorAll("[data-keep]").forEach((cb) => (cb.onchange = () => { imp.keep[cb.dataset.keep] = cb.checked; }));
+  box.querySelectorAll("[data-fix]").forEach((cb) => (cb.onchange = () => { imp.fixKeep[cb.dataset.fix] = cb.checked; const b = box.querySelector("[data-action=fixesApply]"); if (b) { const n = imp.fixKeep.filter(Boolean).length; b.textContent = `Fix ${n} movie${n === 1 ? "" : "s"}`; } }));
   const input = $("#importFile");
   if (input) input.onchange = async (e) => {
     try {
       const data = JSON.parse(await e.target.files[0].text());
       if (data.kind === "serielistan-movie-details") imp.details = data.items;
       else if (data.kind === "serielistan-shorts") imp.shorts = data.items;
+      else if (data.kind === "serielistan-movie-fixes") { imp.fixes = data.items.filter((f) => get("movie", "mine", f.from)); imp.fixKeep = imp.fixes.map(() => true); }
       else if (data.kind !== "serielistan-movie-import") throw new Error("This is not an import file from Claude.");
       else imp.items = data.items;
     } catch (err) { toast("Could not read the file: " + err.message); }
@@ -2696,13 +2716,13 @@ function wrongMovieHtml(m) {
     <button class="btn link small" data-action="wrongClose">Cancel</button>
   </section>`;
 }
-async function replaceMovie(oldId, newId) {
+async function replaceMovie(oldId, newId, ask = true) {
   oldId = String(oldId); newId = String(newId);
   const old = get("movie", "mine", oldId);
   if (!old) return;
   if (oldId === newId) return toast("That is the same movie");
   const d = await fetchMovieData(newId);
-  if (!confirm(`Move everything from ${old.title} to ${d.title} (${d.year})? ${old.title} is removed from your movies.`)) return;
+  if (ask && !confirm(`Move everything from ${old.title} to ${d.title} (${d.year})? ${old.title} is removed from your movies.`)) return;
   const keep = Object.fromEntries(MOVE_MINE.filter((k) => old[k] != null).map((k) => [k, old[k]]));
   const there = get("movie", "mine", newId);
   if (there) {
@@ -2721,6 +2741,7 @@ async function replaceMovie(oldId, newId) {
   }
   await deleteDoc(ref("movie", "mine", oldId));
   wrongState.id = null; wrongState.results = null;
+  if (!ask) return true;
   toast(`Moved to ${d.title}`);
   state.open = { kind: "movie", id: newId }; // the open card now shows the right movie
   renderSheet(); $("#sheet").scrollTop = 0;
@@ -3240,7 +3261,7 @@ document.addEventListener("click", async (e) => {
     case "backup": return downloadBackup();
     case "importStart": return runImport();
     case "importApply": return applyImport();
-    case "importReset": Object.assign(imp, { items: null, details: null, shorts: null, shortsDone: 0, phase: "idle", plan: null }); return renderImport();
+    case "importReset": Object.assign(imp, { items: null, details: null, shorts: null, shortsDone: 0, fixes: null, fixesDone: null, fixesFailed: 0, phase: "idle", plan: null }); return renderImport();
     case "useGffNumber": { const el = $("#noteText"); if (el) { el.value = nextGffNote(); el.focus(); } t.remove(); return; }
     case "saveReview": {
       const text = $("#reviewText")?.value.trim() || "";
@@ -3501,6 +3522,16 @@ document.addEventListener("click", async (e) => {
     }
     case "export": return doExport(t.dataset.k, !!t.dataset.full);
     case "statsYear": statsState.year = t.dataset.y ? Number(t.dataset.y) : null; return render();
+    case "fixesApply": {
+      const todo = imp.fixes.filter((_, i) => imp.fixKeep[i]);
+      t.disabled = true; let n = 0, failed = 0;
+      for (const f of todo) {
+        t.textContent = `Fixing ${n + failed + 1} of ${todo.length}…`;
+        try { if (await replaceMovie(f.from, f.to, false)) n++; } catch { failed++; }
+        await new Promise((r) => setTimeout(r, 400)); // let the list catch up before the next one (two can point to the same movie)
+      }
+      imp.fixes = null; imp.fixesDone = n; imp.fixesFailed = failed; return renderImport();
+    }
     case "importDetails": { const items = imp.details; imp.details = null; return applyDetails(items); }
     case "rate": {
       const n = Number(t.dataset.n);

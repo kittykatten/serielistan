@@ -482,3 +482,6 @@ table.shortlog tr { cursor: pointer; }
 .wrong-box .row-in { display: flex; gap: 8px; }
 .wrong-box .row-in input { flex: 1; min-width: 0; }
 .wrong-box .hlist li { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.fix-list { list-style: none; padding: 0; margin: 8px 0; max-height: 60vh; overflow: auto; }
+.fix-list li { padding: 8px 0; border-bottom: 1px solid var(--line); }
+.fix-list label { display: flex; gap: 10px; align-items: flex-start; }
