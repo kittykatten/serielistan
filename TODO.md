@@ -1,7 +1,7 @@
 # Att göra längre fram
 
 ## Nästa version
-Allt nedan finns i v1.4 beta (v71), väntar på test och släpp:
+Allt nedan finns i v1.4 beta (v72), väntar på test och släpp:
 - Where did you watch it? som rullgardin med New place… (sparas direkt)
 - Mål: 50 filmer utan GFF + delmål (1 animerad, 1 dokumentär, 5 ej engelska, 2 på bio, 1 före 1983). Startsidan och Stats. Går att ändra under Stats → Edit goals.
 - Stats Per year: filmer och timmar per månad, med och utan GFF. Tabeller i hela timmar, stora rutor i timmar och minuter.
@@ -14,6 +14,8 @@ Allt nedan finns i v1.4 beta (v71), väntar på test och släpp:
 
 - Stats, Where you watch: Cinemas / My streaming / Other (Other, Plex, TV). Nedladdad döpt om till Plex i alla sedda filmer.
 - Nya platser Flygfilm och IPTV (under Other). Other-filmer med note Flygfilm/IPTV flyttade dit, plus Better Man, Inside Out 2, Monsters, Inc. och Moana 2 som Flygfilm.
+- Stats heter Statistics och har väljaren All / Without GFF / GFF only (GFF-fliken borttagen, GFF-vyn ligger under GFF only). Ingen sökruta på Statistics.
+- Dismiss på New episodes kommer ihåg avsnittet: det avsnittet visas inte igen; för serier du aktivt tittar på visas nästa avsnitt.
 - Startsidan: Continue watching bara serier med avsnitt markerat senaste 7 dagarna. New episodes this week har Dismiss; bortvalda serier visas inte igen om du inte aktivt tittar på dem.
 
 ## Senare

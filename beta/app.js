@@ -82,7 +82,7 @@ if (!configured) {
 }
 
 // Keep in step with VERSION in sw.js. Shown in the menu so you can check you have the latest.
-const APP_VERSION = "v1.4 beta (v71)";
+const APP_VERSION = "v1.4 beta (v72)";
 
 // Look for a new version on every start and when the app comes back to the foreground.
 // When a new service worker takes over, reload once so the new files are used.
@@ -526,6 +526,7 @@ const state = {
   sheetSeason: null,
 };
 if (!["watchlist", "watching", "watched"].includes(state.tab.tv)) state.tab.tv = "watchlist";
+if (state.tab.movie === "gff") state.tab.movie = "stats";
 if (!["watchlist", "watched", "stats"].includes(state.tab.movie)) state.tab.movie = "watchlist";
 
 const list = (kind, scope) => state.data[kind][scope];
@@ -902,9 +903,9 @@ function advance(kind, scope, id) {
 // Navigation: a side menu on wide screens, a bar at the bottom on phones. Same items, same icons.
 const TABS = {
   tv: [["watchlist", "list", "Watchlist"], ["watching", "play", "Watching"], ["watched", "check", "Watched"]],
-  movie: [["watchlist", "list", "Watchlist"], ["watched", "check", "Watched"], ["stats", "chart", "Stats"], ["gff", "ticket", "GFF"]],
+  movie: [["watchlist", "list", "Watchlist"], ["watched", "check", "Watched"], ["stats", "chart", "Statistics"]],
 };
-const TAB_NAMES = { watchlist: "Watchlist", watching: "Watching", watched: "Watched", stats: "Stats", gff: "GFF" };
+const TAB_NAMES = { watchlist: "Watchlist", watching: "Watching", watched: "Watched", stats: "Statistics" };
 const KIND_NAMES = { tv: "Series", movie: "Movies" };
 function renderShell() {
   $("#app").innerHTML = `
@@ -971,8 +972,7 @@ function moreSheetHtml() {
   return `<div class="scrim" data-action="moreToggle"></div>
     <div class="more-sheet"><div class="handle"></div>
       <button class="nav" data-action="nav" data-kind="tv" data-tab="watching">${icon("play")}<span>Series I'm watching</span></button>
-      <button class="nav" data-action="nav" data-kind="movie" data-tab="stats">${icon("chart")}<span>Movie stats</span></button>
-      <button class="nav" data-action="nav" data-kind="movie" data-tab="gff">${icon("ticket")}<span>GFF stats</span></button>
+      <button class="nav" data-action="nav" data-kind="movie" data-tab="stats">${icon("chart")}<span>Movie statistics</span></button>
       <p class="muted small">Signed in as ${esc(myName() || "")}</p>
     </div>`;
 }
@@ -1036,6 +1036,7 @@ function renderNow() {
   setHTML($("#modeSeg"), modeSegHtml());
   $("#modeSeg").hidden = state.view !== "list";
   document.body.dataset.view = state.view;
+  document.body.dataset.tab = state.view === "list" ? state.tab[state.mode] : "";
   setHTML($("#moreSheet"), moreSheetHtml());
   $("#ptitle").textContent = pageTitle();
   $("#gsearchWrap").classList.toggle("open", state.searchOpen || !!state.gq);
@@ -1051,7 +1052,6 @@ function renderNow() {
   else if (tab === "watching") renderWatching(kind);
   else if (tab === "watched") renderWatched(kind);
   else if (tab === "stats") renderStats();
-  else if (tab === "gff") renderGff();
   else renderWatchlist(kind);
   if (state.open) renderSheet();
   renderSettings();
@@ -1410,10 +1410,10 @@ function renderHome() {
   const eps = [...list("tv", "ours").map((x) => [x, "ours"]), ...list("tv", "mine").filter((x) => !get("tv", "ours", x.tmdbId)).map((x) => [x, "mine"])]
     .filter(([x]) => (x.status === "watching" || x.status === "want") && x.nextAir?.date && new Date(x.nextAir.date).getTime() >= Date.now() - DAY && new Date(x.nextAir.date).getTime() <= soon)
     // Dismissed series stay away, unless you are actively watching them
-    .filter(([x]) => !epsHidden()[x.tmdbId] || active(x))
+    .filter(([x]) => { const h = epsHidden()[x.tmdbId]; return !h || (active(x) && h !== epKey(x.nextAir)); })
     .sort(([a], [b]) => a.nextAir.date.localeCompare(b.nextAir.date));
   if (eps.length) sections.push(`<section class="hsec">
-    <h2>${icon("tv", 18)} New episodes this week <button class="btn link small" data-action="dismissEps" data-ids="${eps.map(([x]) => x.tmdbId).join(",")}">Dismiss</button></h2>
+    <h2>${icon("tv", 18)} New episodes this week <button class="btn link small" data-action="dismissEps" data-ids="${eps.map(([x]) => `${x.tmdbId}:${epKey(x.nextAir)}`).join(",")}">Dismiss</button></h2>
     <ul class="hlist">${eps.map(([x]) => `<li data-action="open" data-kind="tv" data-id="${x.tmdbId}"><b>${esc(titleOf(x))}</b> <span class="muted">${epLabel(x.nextAir)} · ${fmtDate(x.nextAir.date)}</span></li>`).join("")}</ul>
   </section>`);
 
@@ -1426,7 +1426,7 @@ function renderHome() {
 
   // Your movie goals for this year
   sections.push(`<section class="hsec goals-box">
-    <h2>${icon("target", 18)} Your goals for ${new Date().getFullYear()} <button class="btn link small" data-action="nav" data-kind="movie" data-tab="stats">Stats</button></h2>
+    <h2>${icon("target", 18)} Your goals for ${new Date().getFullYear()} <button class="btn link small" data-action="nav" data-kind="movie" data-tab="stats">Statistics</button></h2>
     ${goalsHtml(new Date().getFullYear())}
   </section>`);
 
@@ -2429,12 +2429,17 @@ function topList(vs, keyFn, n = 5) {
   return [...c.entries()].sort((a, b) => b[1] - a[1] || String(a[0]).localeCompare(String(b[0]))).slice(0, n);
 }
 const OTHER_PLACES = ["other", "plex", "tv", "nedladdad", "flygfilm", "iptv"];
-const statsState = { year: new Date().getFullYear() }; // null = all years
+const statsState = { year: new Date().getFullYear(), scope: (() => { try { return localStorage.getItem("stats-scope") || "all"; } catch { return "all"; } })() }; // year null = all years
+// All / Without GFF / GFF only. GFF only shows the festival view.
+const STATS_SCOPES = [["all", "All"], ["nogff", "Without GFF"], ["gff", "GFF only"]];
+const scopeSeg = () => `<div class="modes scope">${STATS_SCOPES.map(([k, l]) => `<button class="${statsState.scope === k ? "on" : ""}" data-action="statsScope" data-s="${k}">${l}</button>`).join("")}</div>`;
 
 function renderStats() {
+  if (statsState.scope === "gff") return renderGff();
   const main = $("#main");
   main.dataset.view = "stats";
-  const all = viewings();
+  const noGff = statsState.scope === "nogff";
+  const all = viewings().filter((v) => !noGff || !v.gff);
   const now = new Date();
   const years = [...new Set(all.map((v) => v.year).filter(Boolean))].sort((a, b) => b - a);
   const sel = statsState.year;
@@ -2457,17 +2462,15 @@ function renderStats() {
       <div class="tile"><div class="v">${vs.length}</div><div class="l">movies${sel ? "" : " in total"}</div></div>
       <div class="tile"><div class="v">${fmtHMin(hours(vs))}</div><div class="l">watched</div></div>
       <div class="tile"><div class="v">${avg ? avg.toFixed(1) + " ★" : "–"}</div><div class="l">average rating</div></div>
-      ${compare || `<div class="tile"><div class="v">${vs.filter((v) => !v.gff).length}</div><div class="l">outside GFF</div></div>`}
+      ${compare || (noGff ? "" : `<div class="tile"><div class="v">${vs.filter((v) => !v.gff).length}</div><div class="l">outside GFF</div></div>`)}
     </div>`;
 
   // 3. Per year
   const perYear = years.map((y) => {
     const yv = all.filter((v) => v.year === y);
     const months = y === now.getFullYear() ? now.getMonth() + 1 : 12;
-    const ng = yv.filter((v) => !v.gff);
     const pm = (n) => (n / months).toFixed(1);
-    return `<tr class="${sel === y ? "sel" : ""}"><td>${y}</td><td>${yv.length}</td><td class="pm">${pm(yv.length)}</td><td>${fmtH(hours(yv))}</td><td class="pm">${fmtHm(hours(yv) / months)}</td>
-      <td class="sep">${ng.length}</td><td class="pm">${pm(ng.length)}</td><td>${fmtH(hours(ng))}</td><td class="pm">${fmtHm(hours(ng) / months)}</td></tr>`;
+    return `<tr class="${sel === y ? "sel" : ""}"><td>${y}</td><td>${yv.length}</td><td class="pm">${pm(yv.length)}</td><td>${fmtH(hours(yv))}</td><td class="pm">${fmtHm(hours(yv) / months)}</td></tr>`;
   }).join("");
 
   // 4. Month by month
@@ -2520,7 +2523,7 @@ function renderStats() {
     }).join("")}</div>
     ${best.length ? `<h4>Highest rated</h4><ol class="best">${best.map((m) => `<li data-action="open" data-kind="movie" data-id="${m.tmdbId}"><span>${esc(m.title)} <span class="muted">${esc(yearShown(m))}</span></span><span class="stars">${starText(m.myRating)}</span></li>`).join("")}</ol>` : ""}`;
 
-  main.innerHTML = `${pageH1("Movies · Stats")}
+  main.innerHTML = `${pageH1("Movies · Statistics")}${scopeSeg()}
     <div class="chips">
       <button class="chip ${sel ? "" : "on"}" data-action="statsYear" data-y="">All years</button>
       ${years.map((y) => `<button class="chip ${sel === y ? "on" : ""}" data-action="statsYear" data-y="${y}">${y}</button>`).join("")}
@@ -2531,8 +2534,7 @@ function renderStats() {
       ${statsState.editGoals ? goalsForm() : goalsHtml(goalYear)}</section>
     <section class="card stat"><h3>Per year</h3>
       <div class="scroll-x"><table class="yt"><thead>
-        <tr class="grp-h"><th></th><th colspan="4">All movies</th><th colspan="4" class="sep">Excluding GFF</th></tr>
-        <tr><th>Year</th><th>Movies</th><th>per month</th><th>Hours</th><th>per month</th><th class="sep">Movies</th><th>per month</th><th>Hours</th><th>per month</th></tr></thead><tbody>${perYear}</tbody></table></div>
+        <tr><th>Year</th><th>Movies</th><th>per month</th><th>Hours</th><th>per month</th></tr></thead><tbody>${perYear}</tbody></table></div>
       <p class="muted small">Counted from 2020, when your sheet starts. Every viewing counts, also rewatches. "Per month" uses the months so far this year.</p>
     </section>
     <section class="card stat"><h3>Month by month</h3>${grid}</section>
@@ -2588,6 +2590,7 @@ function goalsHtml(year) {
     ${subs ? `<div class="goal-chips">${subs}</div>` : ""}${listed}`;
 }
 const goalOpen = { key: null };
+const epKey = (n) => (n ? `S${n.s}E${n.e}` : "");
 const epsHidden = () => state.users[state.user.uid]?.epsHidden || {};
 function goalsForm() {
   const g = myGoals();
@@ -2601,14 +2604,13 @@ function goalsForm() {
 // ---------- GFF statistics ----------
 // A GFF viewing is one with a GFF note for that year (for example GFF2026#21).
 const gffNo = (m) => { const r = /gff\s*\d{4}\s*#\s*(\d+)/i.exec(m.note || ""); return r ? Number(r[1]) : null; };
-const gffState = { year: null };
 function renderGff() {
   const main = $("#main");
   main.dataset.view = "gff";
   const all = viewings().filter((v) => v.gff);
   const years = [...new Set(all.map((v) => v.year))].sort((a, b) => b - a);
-  if (!years.length) { main.innerHTML = `${pageH1("Movies · GFF")}<p class="empty">No GFF viewings yet. A viewing counts as GFF when its Note says so, for example GFF2027#1.</p>`; return; }
-  const sel = gffState.year && years.includes(gffState.year) ? gffState.year : null;
+  if (!years.length) { main.innerHTML = `${pageH1("Movies · Statistics")}${scopeSeg()}<p class="empty">No GFF viewings yet. A viewing counts as GFF when its Note says so, for example GFF2027#1.</p>`; return; }
+  const sel = statsState.year && years.includes(statsState.year) ? statsState.year : null;
   const vs = sel ? all.filter((v) => v.year === sel) : all;
   const avgOf = (list) => { const r = list.filter((v) => v.m.myRating); return r.length ? (r.reduce((s, v) => s + v.m.myRating, 0) / r.length).toFixed(1) + " ★" : "–"; };
   const days = (list) => new Set(list.map((v) => new Date(v.at).toDateString())).size;
@@ -2621,10 +2623,10 @@ function renderGff() {
     <div class="toplist"><h4>${title}</h4>${rows.length ? `<ol>${rows.map(([k, n]) => `<li><span>${fmt(k)}</span><b>${n}</b></li>`).join("")}</ol>` : `<p class="muted small">No data yet</p>`}</div>`;
   const best = [...new Set(vs.map((v) => v.m))].filter((m) => m.myRating).sort((a, b) => b.myRating - a.myRating || (gffNo(a) || 999) - (gffNo(b) || 999)).slice(0, 10);
   const lst = sel ? [...vs].sort((a, b) => (gffNo(a.m) || 999) - (gffNo(b.m) || 999) || a.at - b.at) : [];
-  main.innerHTML = `${pageH1("Movies · GFF")}
+  main.innerHTML = `${pageH1("Movies · Statistics")}${scopeSeg()}
     <div class="chips">
-      <button class="chip ${sel ? "" : "on"}" data-action="gffYear" data-y="">All years</button>
-      ${years.map((y) => `<button class="chip ${sel === y ? "on" : ""}" data-action="gffYear" data-y="${y}">${y}</button>`).join("")}
+      <button class="chip ${sel ? "" : "on"}" data-action="statsYear" data-y="">All years</button>
+      ${years.map((y) => `<button class="chip ${sel === y ? "on" : ""}" data-action="statsYear" data-y="${y}">${y}</button>`).join("")}
     </div>
     <div class="tiles">
       <div class="tile"><div class="v">${vs.length}</div><div class="l">movies at GFF</div></div>
@@ -3170,10 +3172,10 @@ document.addEventListener("click", async (e) => {
       if (!confirm(`Mark ${m.title} as not seen? The date, rating, place, note and comment are removed.`)) return;
       return save("movie", "mine", id, { status: "want", seenAt: deleteField(), myRating: deleteField(), views: deleteField(), where: deleteField(), note: deleteField(), review: deleteField() });
     }
-    case "gffYear": gffState.year = t.dataset.y ? Number(t.dataset.y) : null; return render();
+    case "statsScope": statsState.scope = t.dataset.s; try { localStorage.setItem("stats-scope", t.dataset.s); } catch {} return render();
     case "dismissEps": {
       const patch = {};
-      for (const sid of (t.dataset.ids || "").split(",").filter(Boolean)) patch[`epsHidden.${sid}`] = true;
+      for (const pair of (t.dataset.ids || "").split(",").filter(Boolean)) { const [sid, key] = pair.split(":"); patch[`epsHidden.${sid}`] = key || true; }
       return updateDoc(doc(db, "users", uid), patch).catch((err) => toast("Could not save: " + err.message));
     }
     case "goalOpen": goalOpen.key = goalOpen.key === t.dataset.k ? null : t.dataset.k; return render();

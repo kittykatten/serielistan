@@ -463,3 +463,5 @@ button.goal-main.open { text-decoration: underline; text-decoration-color: var(-
 table.yt td { white-space: nowrap; }
 @media (min-width: 900px) { .tops.three { grid-template-columns: 1fr 1fr 1fr; } }
 @media (max-width: 559px) { .tops.three { grid-template-columns: 1fr; } }
+/* No search on the statistics page */
+body[data-tab="stats"] #gsearchWrap, body[data-tab="stats"] [data-action="searchToggle"] { display: none !important; }
