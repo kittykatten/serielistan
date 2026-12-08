@@ -83,7 +83,7 @@ if (!configured) {
 }
 
 // Keep in step with VERSION in sw.js. Shown in the menu so you can check you have the latest.
-const APP_VERSION = "v1.4 beta (v76)";
+const APP_VERSION = "v1.4 beta (v77)";
 
 // Look for a new version on every start and when the app comes back to the foreground.
 // When a new service worker takes over, reload once so the new files are used.
@@ -1744,7 +1744,7 @@ function renderSheet() {
   const el = $("#sheet");
   if (!state.open) return;
   // Do not redraw while you are typing a comment (the text would be lost)
-  if (["reviewText", "whereText", "whereSel", "seenDate", "noteText"].includes(document.activeElement?.id)) return;
+  if (["reviewText", "whereText", "whereSel", "seenDate", "noteText", "wrongQ"].includes(document.activeElement?.id)) return;
   const { kind, id } = state.open;
   const mine = get(kind, "mine", id), ours = get(kind, "ours", id);
   const scope = activeScope(kind, id);
@@ -1904,6 +1904,7 @@ function renderSheet() {
         ${x.overview ? `<p class="overview">${esc(x.overview)}</p>` : `<p class="muted">No description available.</p>`}
         ${facts ? `<div class="facts small">${facts}</div>` : ""}
         <div class="links">${links.map(([href, label]) => `<a class="linkbtn" href="${esc(href)}" target="_blank" rel="noopener">${label} ↗</a>`).join("")}</div>
+        ${kind === "movie" && mine ? wrongMovieHtml(mine) : ""}
         ${kind === "tv" && x.nextAir ? `<p class="muted small">Next episode (${epLabel(x.nextAir)}) airs ${fmtDate(x.nextAir.date)}.</p>` : ""}
         ${providersSection(x, scope === "ours" ? ourServices() : myServices(), scope === "ours" ? "Where can we watch it?" : "Where can I watch it?")}
         ${mine ? labelsSection(kind, mine) : ""}
@@ -2678,6 +2679,74 @@ function renderGff() {
       ${lst.map((v) => `<tr data-action="open" data-kind="movie" data-id="${v.m.tmdbId}"><td>${gffNo(v.m) ?? ""}</td><td>${esc(v.m.title)}</td><td>${fmtDate(v.at)}</td><td>${esc((v.m.where || "").replace(/^bio,?\s*/i, ""))}</td><td><span class="stars">${starText(v.m.myRating)}</span></td></tr>`).join("")}
       </tbody></table></section>` : `<p class="muted small">Pick a year to see every movie in GFF-number order.</p>`}`;
 }
+
+// ---------- Wrong movie ----------
+// A movie matched to the wrong TMDB title (often from the import): everything you added moves to the right one.
+const wrongState = { id: null, results: null };
+// Fields that are yours, not TMDB's. They follow the movie to the right title.
+const MOVE_MINE = ["status", "addedAt", "seenAt", "myRating", "review", "tags", "where", "note", "views", "rewatch", "myInterest", "exported", "updatedAt"];
+function wrongMovieHtml(m) {
+  if (wrongState.id !== String(m.tmdbId)) return `<p class="small"><button class="btn link small" data-action="wrongOpen">Wrong movie?</button></p>`;
+  const r = wrongState.results;
+  return `<section class="wrong-box">
+    <h3>Wrong movie?</h3>
+    <p class="muted small">Paste the link to the right movie on themoviedb.org, or write its title. Your date, rating, place, note, comment and labels move to it, and ${esc(m.title)} is removed.</p>
+    <div class="row-in"><input id="wrongQ" placeholder="themoviedb.org/movie/… or a title" autocomplete="off"><button class="btn small" data-action="wrongFind">Find</button></div>
+    ${r ? `<ul class="hlist">${r.length ? r.map((x) => `<li><span><b>${esc(x.title)}</b> <span class="muted">${esc((x.release_date || "").slice(0, 4))}</span></span> <button class="btn link small" data-action="wrongPick" data-to="${x.id}">This one</button></li>`).join("") : `<li class="muted small">Nothing found.</li>`}</ul>` : ""}
+    <button class="btn link small" data-action="wrongClose">Cancel</button>
+  </section>`;
+}
+async function replaceMovie(oldId, newId) {
+  oldId = String(oldId); newId = String(newId);
+  const old = get("movie", "mine", oldId);
+  if (!old) return;
+  if (oldId === newId) return toast("That is the same movie");
+  const d = await fetchMovieData(newId);
+  if (!confirm(`Move everything from ${old.title} to ${d.title} (${d.year})? ${old.title} is removed from your movies.`)) return;
+  const keep = Object.fromEntries(MOVE_MINE.filter((k) => old[k] != null).map((k) => [k, old[k]]));
+  const there = get("movie", "mine", newId);
+  if (there) {
+    // You already had the right movie: fill in what it lacks, and keep every viewing date
+    for (const k of Object.keys(keep)) if (there[k] != null && k !== "views" && !(k === "status" && keep.status === "seen")) delete keep[k];
+    const views = [...new Set([...(there.views || []), ...(old.views || [])])].sort();
+    if (views.length) keep.views = views;
+  }
+  await setDoc(ref("movie", "mine", newId), { ...(there || {}), ...baseData(d), ...keep });
+  // The shared copy, if there is one, moves too
+  const oldOurs = get("movie", "ours", oldId);
+  if (oldOurs && !get("movie", "ours", newId)) {
+    const shared = Object.fromEntries(Object.entries(oldOurs).filter(([k]) => !(k in d)));
+    await setDoc(ref("movie", "ours", newId), { ...baseData(d), ...shared });
+    await deleteDoc(ref("movie", "ours", oldId));
+  }
+  await deleteDoc(ref("movie", "mine", oldId));
+  wrongState.id = null; wrongState.results = null;
+  toast(`Moved to ${d.title}`);
+  state.open = { kind: "movie", id: newId }; // the open card now shows the right movie
+  renderSheet(); $("#sheet").scrollTop = 0;
+}
+document.addEventListener("click", async (e) => {
+  const t = e.target.closest("[data-action^='wrong']");
+  if (!t) return;
+  const id = state.open?.id;
+  try {
+    switch (t.dataset.action) {
+      case "wrongOpen": wrongState.id = String(id); wrongState.results = null; renderSheet(); return $("#wrongQ")?.focus();
+      case "wrongClose": wrongState.id = null; wrongState.results = null; return renderSheet();
+      case "wrongFind": {
+        const q = ($("#wrongQ")?.value || "").trim();
+        if (!q) return toast("Paste a link or write a title");
+        const link = /themoviedb\.org\/movie\/(\d+)/.exec(q) || /^(\d+)$/.exec(q);
+        if (link) return replaceMovie(id, link[1]);
+        const r = await tmdb("/search/movie", { query: q });
+        wrongState.results = (r.results || []).slice(0, 8);
+        $("#wrongQ")?.blur(); renderSheet(); $("#wrongQ").value = q; return;
+      }
+      case "wrongPick": return replaceMovie(id, t.dataset.to);
+    }
+  } catch (err) { toast("Could not move: " + err.message); }
+});
+document.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.id === "wrongQ") $("[data-action=wrongFind]")?.click(); });
 
 // ---------- Shorts ----------
 // Short films have their own log in users/{uid}/shorts, one document per viewing.
