@@ -82,7 +82,7 @@ if (!configured) {
 }
 
 // Keep in step with VERSION in sw.js. Shown in the menu so you can check you have the latest.
-const APP_VERSION = "v1.4 beta (v73)";
+const APP_VERSION = "v1.4 beta (v74)";
 
 // Look for a new version on every start and when the app comes back to the foreground.
 // When a new service worker takes over, reload once so the new files are used.
@@ -1426,7 +1426,7 @@ function renderHome() {
 
   // Your movie goals for this year
   sections.push(`<section class="hsec goals-box">
-    <h2>${icon("target", 18)} Your goals for ${new Date().getFullYear()} <button class="btn link small" data-action="nav" data-kind="movie" data-tab="stats">Statistics</button></h2>
+    <h2>${icon("target", 18)} Goals ${GOALS_YEAR()}${new Date().getFullYear() < GOALS_YEAR() ? ` <span class="muted small">preview on ${new Date().getFullYear()}</span>` : ""} <button class="btn link small" data-action="nav" data-kind="movie" data-tab="stats">Statistics</button></h2>
     ${goalsHtml(new Date().getFullYear())}
   </section>`);
 
@@ -2445,6 +2445,8 @@ function renderStats() {
   const sel = statsState.year;
   const vs = sel ? all.filter((v) => v.year === sel) : all;
   const goalYear = sel || now.getFullYear();
+  // Goals only belong to the current goal year; before it starts they are previewed on this year
+  const showGoals = goalYear === now.getFullYear();
   const missingDetails = list("movie", "mine").filter((m) => m.status === "seen" && !m.runtime).length;
 
   // 1. Tiles
@@ -2541,8 +2543,8 @@ function renderStats() {
     ${missingDetails > 50 ? `<div class="notice small">Hours, countries, genres and directors are missing for ${missingDetails} movies. Import the details file from Claude under <a href="#" data-action="menu">Settings → Import movies</a>.</div>` : ""}
     ${tiles}
     ${monthBars}
-    <section class="card stat"><h3>Goals ${goalYear} <button class="btn link small" data-action="goalsEdit">${statsState.editGoals ? "Done" : "Edit goals"}</button></h3>
-      ${statsState.editGoals ? goalsForm() : goalsHtml(goalYear)}</section>
+    ${showGoals ? `<section class="card stat"><h3>Goals ${GOALS_YEAR()}${goalYear < GOALS_YEAR() ? ` <span class="muted small">preview on ${goalYear}</span>` : ""} <button class="btn link small" data-action="goalsEdit">${statsState.editGoals ? "Done" : "Edit goals"}</button></h3>
+      ${statsState.editGoals ? goalsForm() : goalsHtml(goalYear)}</section>` : ""}
     ${sel ? "" : `<section class="card stat"><h3>Per year</h3>
       <div class="scroll-x"><table class="yt"><thead>
         <tr><th>Year</th><th>Movies</th><th>per month</th><th>Hours</th><th>per month</th></tr></thead><tbody>${perYear}</tbody></table></div>
@@ -2556,6 +2558,9 @@ function renderStats() {
 
 // ---------- Goals (personal, per year) ----------
 // GFF viewings never count towards a goal. A movie can count towards several sub-goals.
+// The goals are for 2027 and on. During 2026 they are shown as a preview on 2026. They never apply to earlier years.
+const GOALS_FROM = 2027;
+const GOALS_YEAR = () => Math.max(GOALS_FROM, new Date().getFullYear());
 const GOAL_DEFAULTS = { total: 50, animation: 1, documentary: 1, nonEnglish: 5, cinema: 2, pre1983: 1 };
 const SUBGOALS = [
   ["animation", "Animated", (m) => (m.genres || []).includes("Animation")],
