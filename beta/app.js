@@ -82,7 +82,7 @@ if (!configured) {
 }
 
 // Keep in step with VERSION in sw.js. Shown in the menu so you can check you have the latest.
-const APP_VERSION = "v1.4 beta (v66)";
+const APP_VERSION = "v1.4 beta (v67)";
 
 // Look for a new version on every start and when the app comes back to the foreground.
 // When a new service worker takes over, reload once so the new files are used.
@@ -2010,6 +2010,7 @@ function renderSettings() {
             <button class="btn wide" data-action="backup">Download backup</button>
           </section>
           <section id="importBox"></section>
+          <section id="exportBox"></section>
           <details class="fold"><summary><h3>Streaming services</h3></summary><section>
             <p class="muted small">Pick the services you have. The same for both of you. Only these services are shown, and Help me pick only suggests things on them. Pick none to show all.</p>
             <div id="svcOthers"></div>
@@ -2020,6 +2021,7 @@ function renderSettings() {
       </div>`;
     $("#svcFilter").oninput = (e) => { svcQuery = e.target.value; renderSettings(); };
     renderImport();
+    renderExport();
   }
   const shared = sharedSettings();
   const mine = new Set(shared.services);
@@ -2499,15 +2501,14 @@ function renderStats() {
       ${statsState.editGoals ? goalsForm() : goalsHtml(goalYear)}</section>
     <section class="card stat"><h3>Per year</h3>
       <div class="scroll-x"><table class="yt"><thead>
-        <tr><th></th><th colspan="4">All movies</th><th colspan="4" class="sep">Excluding GFF</th></tr>
+        <tr class="grp-h"><th></th><th colspan="4">All movies</th><th colspan="4" class="sep">Excluding GFF</th></tr>
         <tr><th>Year</th><th>Movies</th><th>per month</th><th>Hours</th><th>per month</th><th class="sep">Movies</th><th>per month</th><th>Hours</th><th>per month</th></tr></thead><tbody>${perYear}</tbody></table></div>
       <p class="muted small">Counted from 2020, when your sheet starts. Every viewing counts, also rewatches. "Per month" uses the months so far this year.</p>
     </section>
     <section class="card stat"><h3>Month by month</h3>${grid}</section>
     <section class="card stat"><h3>Top lists ${sel ? sel : "· all years"}</h3>${tops}</section>
     <section class="card stat"><h3>Where you watch</h3>${where}</section>
-    <section class="card stat"><h3>Ratings</h3>${ratings}</section>
-    ${exportsHtml()}`;
+    <section class="card stat"><h3>Ratings</h3>${ratings}</section>`;
 }
 
 // ---------- Goals (personal, per year) ----------
@@ -2601,13 +2602,13 @@ function renderGff() {
       <div class="tile"><div class="v">${avgOf(vs)}</div><div class="l">average rating</div></div>
     </div>
     <section class="card stat"><h3>Per festival</h3>
-      <div class="scroll-x"><table class="yt"><thead><tr><th>Year</th><th>Movies</th><th>Hours</th><th>Festival days</th><th>Per day</th><th class="sep">Cinemas</th><th>Draken</th><th class="sep">Rating</th></tr></thead><tbody>${perYear}</tbody></table></div></section>
+      <div class="scroll-x"><table class="yt"><thead><tr><th>Year</th><th>Movies</th><th>Hours</th><th>Festival days</th><th>Movies per day</th><th class="sep">In cinemas</th><th>At Draken</th><th class="sep">Rating</th></tr></thead><tbody>${perYear}</tbody></table></div></section>
     ${best.length ? `<section class="card stat"><h3>Best rated ${sel || "· all years"}</h3><ol class="best">${best.map((m) => `<li data-action="open" data-kind="movie" data-id="${m.tmdbId}"><span>${esc(m.title)} <span class="muted">${esc(yearShown(m))}</span></span><span class="stars">${starText(m.myRating)}</span></li>`).join("")}</ol></section>` : ""}
     <section class="card stat"><h3>Where the movies came from ${sel || "· all years"}</h3><div class="tops">
       ${top("Countries", topList(vs, (m) => m.country, 8), (k) => esc(countryName(k)))}
       ${top("Languages", topList(vs, (m) => m.originalLanguage, 8), (k) => esc(languageName(k)))}
       ${top("Genres", topList(vs, (m) => m.genres, 8))}
-      ${top("Cinemas", topList(vs, (m) => m.where, 8))}
+      ${top("Places", topList(vs, (m) => m.where, 8))}
     </div></section>
     ${sel ? `<section class="card stat"><h3>All movies at GFF ${sel}</h3>
       <table class="yt gfflist"><thead><tr><th>#</th><th>Movie</th><th>Date</th><th>Where</th><th>Rating</th></tr></thead><tbody>
@@ -2669,12 +2670,19 @@ function exportsHtml() {
         <button class="btn small" data-action="export" data-k="${k}" data-full="">${icon("download", 16)} New (${n})</button>
         <button class="btn small" data-action="export" data-k="${k}" data-full="1">Everything</button></div></div>`;
   };
-  return `<section class="card stat"><h3>Export</h3>
+  return `<h3>Export movies</h3>
     ${box("sheet", "To your sheet (Sett)", "Copies the rows so you can paste them under the last row in the tab Sett, and saves them as a file too. Note goes in Kommentar. Rating is stars × 2.")}
     ${box("lb", "To Letterboxd", "A file for Letterboxd: Settings → Import &amp; Export → Import your data. Dates, ratings and rewatches go to your diary; Note and Comment become the review.")}
-    <p class="muted small">"New" exports viewings dated after the date shown, and then moves the date to today. "Everything" is a full copy and does not move it.</p>
-  </section>`;
+    <p class="muted small">"New" exports viewings dated after the date shown, and then moves the date to today. "Everything" is a full copy and does not move it.</p>`;
 }
+// Export sits in Settings, next to Import. Drawn when Settings opens and after an export.
+function renderExport() { const el = $("#exportBox"); if (el && state.user) el.innerHTML = exportsHtml(); }
+document.addEventListener("change", (e) => {
+  const k = e.target.id?.startsWith("expFrom-") && e.target.id.slice(8);
+  if (!k) return;
+  const btn = document.querySelector(`[data-action=export][data-k="${k}"][data-full=""]`);
+  if (btn) btn.innerHTML = `${icon("download", 16)} New (${exportRows(e.target.value || EXPORT_START).length})`;
+});
 async function doExport(k, full) {
   const from = full ? null : ($(`#expFrom-${k}`)?.value || lastExport(k));
   const rows = exportRows(from);
@@ -2690,7 +2698,7 @@ async function doExport(k, full) {
     saveFile(`letterboxd-${full ? "all" : "new"}-${stamp}.csv`, letterboxdCsv(rows), "text/csv");
     toast(`${rows.length} viewings saved for Letterboxd`);
   }
-  if (!full) await updateDoc(doc(db, "users", state.user.uid), { [`exports.${k}`]: stamp }).catch(() => {});
+  if (!full) { await updateDoc(doc(db, "users", state.user.uid), { [`exports.${k}`]: stamp }).catch(() => {}); setTimeout(renderExport, 300); }
 }
 
 // Applies a details file from Claude (runtime, genres, country, directors, viewing dates). No searching.

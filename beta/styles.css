@@ -436,7 +436,7 @@ details.fold[open] > summary::after { transform: rotate(-90deg); }
 .scroll-x { overflow-x: auto; }
 table.yt th.sep, table.yt td.sep { border-left: 1px solid var(--line); padding-left: 10px; }
 table.yt td.pm { color: var(--muted); }
-table.yt thead tr:first-child th { text-align: center; font-size: 11px; letter-spacing: 0.04em; }
+table.yt tr.grp-h th { text-align: center; font-size: 11px; letter-spacing: 0.04em; }
 .goal-main { font-size: 15px; margin-bottom: 6px; }
 .goal-main b { font-size: 26px; margin-right: 4px; }
 .good { color: var(--good); }
