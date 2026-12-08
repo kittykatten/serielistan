@@ -53,6 +53,10 @@ const ICONS = {
   shuffle: '<path d="M3 6h4l10 12h4M3 18h4l3-3.6M14 9.6 17 6h4M18 3l3 3-3 3M18 15l3 3-3 3"/>',
   lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
   close: '<path d="M6 6l12 12M18 6 6 18"/>',
+  ticket: '<path d="M3 8a2 2 0 0 0 2-2h14a2 2 0 0 0 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 0-2 2H5a2 2 0 0 0-2-2v-2a2 2 0 0 0 0-4z"/><path d="M14 6v12" stroke-dasharray="2 2"/>',
+  target: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>',
+  download: '<path d="M12 3v12M7 10l5 5 5-5M4 20h16"/>',
+  clap: '<path d="M3 10h18v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="m3 10 1.2-4.6a2 2 0 0 1 2.4-1.4l13 3.4-.6 2.6"/><path d="m8 4.6 2 3.6M13 5.9l2 3.6"/>',
   bulb: '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/>',
 };
 const icon = (name, size = 20, cls = "") => `<svg class="i ${cls}" viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true">${ICONS[name] || ""}</svg>`;
@@ -79,7 +83,7 @@ if (!configured) {
 }
 
 // Keep in step with VERSION in sw.js. Shown in the menu so you can check you have the latest.
-const APP_VERSION = "v1.3 (v63)";
+const APP_VERSION = "v1.4 (v83)";
 
 // Look for a new version on every start and when the app comes back to the foreground.
 // When a new service worker takes over, reload once so the new files are used.
@@ -393,7 +397,7 @@ const languageName = (() => {
 })();
 // The year to show: the one from your Letterboxd export if there is one, else the first time it was shown.
 const yearShown = (x) => x.lbYear || x.year || "";
-const PERSONAL_FIELDS = ["status", "addedAt", "seenAt", "myRating", "review", "lbYear", "suggested", "importKey", "tags", "where", "note", "progress", "updatedAt"];
+const PERSONAL_FIELDS = ["status", "addedAt", "seenAt", "myRating", "review", "lbYear", "suggested", "importKey", "tags", "where", "note", "progress", "updatedAt", "exported", "newOn"];
 const SHARED_FIELDS = ["interest", "suggestedBy", "suggestedAt", "addedBy", "addedFor"];
 // Only the TMDB data of an item, without anyone's personal or shared fields.
 const baseData = (x) => Object.fromEntries(Object.entries(x).filter(([k]) => !PERSONAL_FIELDS.includes(k) && !SHARED_FIELDS.includes(k)));
@@ -519,11 +523,13 @@ const state = {
   moreOpen: false, // phone: the More sheet
   starDialog: null, // { kind, id } when a fourth star is tried
   open: null, // { kind, id } for the detail sheet
+  shorts: [], shortsLoaded: false, shortsErr: null,
   preview: null, // TMDB data for an item that is in neither list
   sheetSeason: null,
 };
 if (!["watchlist", "watching", "watched"].includes(state.tab.tv)) state.tab.tv = "watchlist";
-if (!["watchlist", "watched", "stats"].includes(state.tab.movie)) state.tab.movie = "watchlist";
+if (state.tab.movie === "gff") state.tab.movie = "stats";
+if (!["watchlist", "watched", "stats", "shorts"].includes(state.tab.movie)) state.tab.movie = "watchlist";
 
 const list = (kind, scope) => state.data[kind][scope];
 const get = (kind, scope, id) => list(kind, scope).find((x) => String(x.tmdbId) === String(id));
@@ -646,6 +652,7 @@ function startListening() {
       }));
     }
   }
+  listenShorts();
   renderShell();
   importFromLink();
 }
@@ -711,6 +718,41 @@ function afterLoad() {
 }
 
 // One-time moves when the app changes how data is stored.
+const movingIds = new Set();
+const KEEP_AS_MOVIES = [785338, 1041580, 723072, 1010857]; // Time to Pause, The Elephant Whisperers, Host, Leva tills jag dör
+let movingAll = false;
+// Runs when both your movies and your shorts have loaded
+function moveShortMovies() {
+  if (!state.shortsLoaded || state.shortsErr || !state.loaded.movie.mine) return;
+  // Shorts that were among your movies: their rating and comment go to the short with the right title
+  const TO_SHORTS = { 1012035: ["Jordbundna", 785591], 1449769: ["Nattpass", 926124] }; // Earthbound, Night Shift
+  for (const [mid, [title, tid]] of Object.entries(TO_SHORTS)) {
+    const m = get("movie", "mine", mid);
+    if (!m || movingIds.has(mid)) continue;
+    movingIds.add(mid);
+    (async () => {
+      const same = state.shorts.filter((x) => (x.title || "").toLowerCase() === title.toLowerCase()).sort((a, b) => (a.date || "").localeCompare(b.date || ""));
+      const day = lastView(m) || same[0]?.date || todayISO();
+      const near = [...same].sort((a, b) => Math.abs(new Date(a.date) - new Date(day)) - Math.abs(new Date(b.date) - new Date(day)))[0];
+      for (const x of same) if (!x.tmdbId) await updateDoc(shortsRef(x._id), { tmdbId: tid });
+      const extra = { ...(m.myRating ? { rating: m.myRating } : {}), ...(m.review ? { comment: m.review } : {}) };
+      if (near) { const fill = Object.fromEntries(Object.entries(extra).filter(([k]) => near[k] == null)); if (Object.keys(fill).length) await updateDoc(shortsRef(near._id), fill); }
+      else await putShort({ title, date: day, runtime: m.runtime || null, country: "Sweden", where: m.where || null, note: m.note || null, tmdbId: tid, ...extra });
+      await deleteDoc(ref("movie", "mine", mid));
+    })().catch((err) => { movingIds.delete(mid); console.warn("Move to shorts failed", err); });
+  }
+  // Once: every seen movie under an hour moves to Shorts (you asked for it), except the ones you keep as movies
+  const me = state.users[state.user.uid] || {};
+  if (!me.shortsMoved && !movingAll) {
+    movingAll = true;
+    (async () => {
+      const all = shortLookingMovies().filter((m) => !KEEP_AS_MOVIES.includes(Number(m.tmdbId)) && !TO_SHORTS[m.tmdbId]);
+      for (const m of all) { await moveToShorts(m.tmdbId, false); await new Promise((r) => setTimeout(r, 300)); }
+      await updateDoc(doc(db, "users", state.user.uid), { shortsMoved: true });
+      if (all.length) toast(`${all.length} shorts moved from your movies to Shorts`);
+    })().catch((err) => { movingAll = false; console.warn("Moving shorts failed", err); });
+  }
+}
 async function migrate() {
   const uid = state.user.uid;
   const me = state.users[uid] || {};
@@ -724,6 +766,56 @@ async function migrate() {
       }
       await updateDoc(doc(db, "users", uid), { migratedSeries: true });
     } catch (err) { console.warn("Series move failed", err); }
+  }
+  // Places you renamed: "Nedladdad" is now "Plex"
+  const PLACE_RENAMES = { Nedladdad: "Plex" };
+  for (const m of list("movie", "mine").filter((x) => PLACE_RENAMES[x.where])) {
+    updateDoc(ref("movie", "mine", m.tmdbId), { where: PLACE_RENAMES[m.where] }).catch(() => {});
+  }
+  // "Other" split up: movies noted Flygfilm or IPTV get that as their place (the note was only saying where).
+  // Four without a note were also seen on a plane.
+  const FLIGHT_IDS = [799766, 1022789, 585, 1241982]; // Better Man, Inside Out 2, Monsters, Inc., Moana 2
+  for (const m of list("movie", "mine").filter((x) => x.where === "Other")) {
+    const n = (m.note || "").trim();
+    const place = /^flygfilm$/i.test(n) || FLIGHT_IDS.includes(Number(m.tmdbId)) ? "Flygfilm" : /^iptv$/i.test(n) ? "IPTV" : null;
+    if (place) updateDoc(ref("movie", "mine", m.tmdbId), { where: place, ...(n ? { note: deleteField() } : {}) }).catch(() => {});
+  }
+  // Letterboxd reviews that start with the festival number ("GFF2026#2" and then the text):
+  // the number belongs in Note. When Note already says something else, nothing is changed.
+  for (const m of list("movie", "mine")) {
+    const hit = /^\s*(GFF\s?\d{4}\s?#\s?\d+)\s*/i.exec(m.review || "");
+    if (!hit) continue;
+    const tag = hit[1].replace(/\s/g, "").toUpperCase(), note = (m.note || "").replace(/\s/g, "").toUpperCase();
+    // When Note already has a festival number, Note is right (you confirmed Amrum and September Says)
+    const rest = m.review.slice(hit[0].length).trim();
+    updateDoc(ref("movie", "mine", m.tmdbId), { note: note ? m.note : tag, review: rest || deleteField() }).catch(() => {});
+  }
+  moveShortMovies();
+  // Wrong matches you confirmed: sr (GFF 2024) is Lea Hartlaub's sr
+  const MOVIE_FIXES = { 1013577: 1219595 };
+  for (const [from, to] of Object.entries(MOVIE_FIXES)) {
+    if (!get("movie", "mine", from) || movingIds.has(from)) continue;
+    movingIds.add(from);
+    replaceMovie(from, to, false).catch((err) => { movingIds.delete(from); console.warn("Fix failed", err); });
+  }
+  // Under an hour, but you keep them as movies
+  for (const mid of KEEP_AS_MOVIES) {
+    const m = get("movie", "mine", mid);
+    if (m && !m.notShort) updateDoc(ref("movie", "mine", mid), { notShort: true }).catch(() => {});
+  }
+  // Series on TMDB, not movies: Dr. Horrible's Sing-Along Blog, and Faithless (Trolösa) which keeps its GFF label
+  const SERIES_NOT_MOVIES = { 337374: 5739, 1369405: 261551 };
+  for (const [mid, tvId] of Object.entries(SERIES_NOT_MOVIES)) {
+    const m = get("movie", "mine", mid);
+    if (!m || movingIds.has(mid)) continue;
+    movingIds.add(mid);
+    (async () => {
+      if (!get("tv", "mine", tvId)) {
+        const d = await K.tv.fetch(String(tvId));
+        await setDoc(ref("tv", "mine", tvId), { ...baseData(d), status: "want", addedAt: m.addedAt || Date.now(), progress: { s: 0, e: 0 }, updatedAt: Date.now(), ...(m.tags ? { tags: m.tags } : {}) });
+      }
+      await deleteDoc(ref("movie", "mine", mid));
+    })().catch((err) => console.warn("Move to series failed", err));
   }
   // Corrections you confirmed: viewing dates
   const VIEW_FIXES = { 680813: ["2021-02-06", "2022-02-06"] }; // Flee, seen twice
@@ -815,7 +907,8 @@ async function checkNewOnServices() {
   if (news.length) toast(`${news.length} ${news.length === 1 ? "thing" : "things"} from your watchlist ${news.length === 1 ? "is" : "are"} now on your services`);
 }
 // Only things you gave two thumbs (Yes please). Maybe and No thanks are not worth an alert.
-const newOnServices = () => KINDS.flatMap((kind) => list(kind, "mine").filter((x) => x.status === "want" && x.newOn && myInterest(x) === 2).map((x) => [kind, x]));
+// Shown for 7 days, until you open it, or until you tap Dismiss
+const newOnServices = () => KINDS.flatMap((kind) => list(kind, "mine").filter((x) => x.status === "want" && x.newOn && myInterest(x) === 2 && Date.now() - (x.newOn.at || 0) < 7 * DAY).map((x) => [kind, x]));
 function newsBanner(kind) {
   const news = newOnServices().filter(([k]) => k === kind);
   if (!news.length) return "";
@@ -885,9 +978,9 @@ function advance(kind, scope, id) {
 // Navigation: a side menu on wide screens, a bar at the bottom on phones. Same items, same icons.
 const TABS = {
   tv: [["watchlist", "list", "Watchlist"], ["watching", "play", "Watching"], ["watched", "check", "Watched"]],
-  movie: [["watchlist", "list", "Watchlist"], ["watched", "check", "Watched"], ["stats", "chart", "Stats"]],
+  movie: [["watchlist", "list", "Watchlist"], ["watched", "check", "Watched"], ["stats", "chart", "Statistics"], ["shorts", "clap", "Shorts"]],
 };
-const TAB_NAMES = { watchlist: "Watchlist", watching: "Watching", watched: "Watched", stats: "Stats" };
+const TAB_NAMES = { watchlist: "Watchlist", watching: "Watching", watched: "Watched", stats: "Statistics", shorts: "Shorts" };
 const KIND_NAMES = { tv: "Series", movie: "Movies" };
 function renderShell() {
   $("#app").innerHTML = `
@@ -954,7 +1047,8 @@ function moreSheetHtml() {
   return `<div class="scrim" data-action="moreToggle"></div>
     <div class="more-sheet"><div class="handle"></div>
       <button class="nav" data-action="nav" data-kind="tv" data-tab="watching">${icon("play")}<span>Series I'm watching</span></button>
-      <button class="nav" data-action="nav" data-kind="movie" data-tab="stats">${icon("chart")}<span>Movie stats</span></button>
+      <button class="nav" data-action="nav" data-kind="movie" data-tab="stats">${icon("chart")}<span>Movie statistics</span></button>
+      <button class="nav" data-action="nav" data-kind="movie" data-tab="shorts">${icon("clap")}<span>Shorts</span></button>
       <p class="muted small">Signed in as ${esc(myName() || "")}</p>
     </div>`;
 }
@@ -982,7 +1076,11 @@ async function inBackground(job) {
 // While a dropdown is open, background updates (for example cast being filled in) wait until it closes.
 // Otherwise the page is drawn again under it and the dropdown snaps shut.
 let heldRender = false;
-const dropdownOpen = () => { const a = document.activeElement; return a?.tagName === "SELECT" && !!$("#main")?.contains(a); };
+const dropdownOpen = () => {
+  const a = document.activeElement;
+  // also while you type a goal or pick an export date
+  return (a?.tagName === "SELECT" || a?.matches?.("[data-goal], input[type=date], [data-short]")) && !!$("#main")?.contains(a);
+};
 // The same while a finger or mouse button is down: a button drawn again between press and release
 // never gets the click, so the menu felt dead while things were updated in the background.
 let pressing = false;
@@ -1002,7 +1100,7 @@ function render() {
   }), busy ? 2000 : 0);
 }
 document.addEventListener("focusout", (e) => {
-  if (heldRender && e.target.tagName === "SELECT") { heldRender = false; setTimeout(render); }
+  if (heldRender && (e.target.tagName === "SELECT" || e.target.tagName === "INPUT")) { heldRender = false; setTimeout(render); }
 });
 function renderNow() {
   if (!$("#main")) return;
@@ -1014,6 +1112,7 @@ function renderNow() {
   setHTML($("#modeSeg"), modeSegHtml());
   $("#modeSeg").hidden = state.view !== "list";
   document.body.dataset.view = state.view;
+  document.body.dataset.tab = state.view === "list" ? state.tab[state.mode] : "";
   setHTML($("#moreSheet"), moreSheetHtml());
   $("#ptitle").textContent = pageTitle();
   $("#gsearchWrap").classList.toggle("open", state.searchOpen || !!state.gq);
@@ -1029,6 +1128,7 @@ function renderNow() {
   else if (tab === "watching") renderWatching(kind);
   else if (tab === "watched") renderWatched(kind);
   else if (tab === "stats") renderStats();
+  else if (tab === "shorts") renderShorts();
   else renderWatchlist(kind);
   if (state.open) renderSheet();
   renderSettings();
@@ -1359,8 +1459,11 @@ function renderHome() {
   </section>`);
 
   // Continue watching (series)
+  // Only what you are actively watching: an episode marked in the last 7 days
+  const active = (x) => Date.now() - lastWatched(x) < 7 * DAY;
   const watching = [...list("tv", "ours").filter((x) => x.status === "watching" && !caughtUp(x)).map((x) => [x, "ours"]),
     ...list("tv", "mine").filter((x) => x.status === "watching" && !caughtUp(x) && !oursActive("tv", x.tmdbId)).map((x) => [x, "mine"])]
+    .filter(([x]) => active(x))
     .sort(([a], [b]) => lastWatched(b) - lastWatched(a));
   if (watching.length) sections.push(`<section class="hsec wide">
     <h2>${icon("play", 18)} Continue watching <button class="btn link small" data-action="nav" data-kind="tv" data-tab="watching">All</button></h2>
@@ -1383,23 +1486,25 @@ function renderHome() {
   const soon = Date.now() + 8 * DAY;
   const eps = [...list("tv", "ours").map((x) => [x, "ours"]), ...list("tv", "mine").filter((x) => !get("tv", "ours", x.tmdbId)).map((x) => [x, "mine"])]
     .filter(([x]) => (x.status === "watching" || x.status === "want") && x.nextAir?.date && new Date(x.nextAir.date).getTime() >= Date.now() - DAY && new Date(x.nextAir.date).getTime() <= soon)
+    // Dismissed series stay away, unless you are actively watching them
+    .filter(([x]) => { const h = epsHidden()[x.tmdbId]; return !h || (active(x) && h !== epKey(x.nextAir)); })
     .sort(([a], [b]) => a.nextAir.date.localeCompare(b.nextAir.date));
   if (eps.length) sections.push(`<section class="hsec">
-    <h2>${icon("tv", 18)} New episodes this week</h2>
+    <h2>${icon("tv", 18)} New episodes this week <button class="btn link small" data-action="dismissEps" data-ids="${eps.map(([x]) => `${x.tmdbId}:${epKey(x.nextAir)}`).join(",")}">Dismiss</button></h2>
     <ul class="hlist">${eps.map(([x]) => `<li data-action="open" data-kind="tv" data-id="${x.tmdbId}"><b>${esc(titleOf(x))}</b> <span class="muted">${epLabel(x.nextAir)} · ${fmtDate(x.nextAir.date)}</span></li>`).join("")}</ul>
   </section>`);
 
   // New on your services
   const news = newOnServices();
   if (news.length) sections.push(`<section class="hsec">
-    <h2>${icon("bulb", 18)} New on your services</h2>
+    <h2>${icon("bulb", 18)} New on your services <button class="btn link small" data-action="dismissNews" data-kind="all">Dismiss</button></h2>
     <ul class="hlist">${news.slice(0, 8).map(([k, x]) => `<li data-action="open" data-kind="${k}" data-id="${x.tmdbId}"><b>${esc(titleOf(x))}</b> <span class="muted">on ${esc(x.newOn.names.join(", "))}</span></li>`).join("")}</ul>
   </section>`);
 
-  // Your goals (coming later): a place kept for them
-  sections.push(`<section class="hsec goals">
-    <h2>${icon("check", 18)} Your goals for ${new Date().getFullYear() + (new Date().getMonth() >= 10 ? 1 : 0)}</h2>
-    <p class="muted small">Your goals will show here: how many movies you want to see, and what kinds. Coming in a later version.</p>
+  // Your movie goals for this year
+  sections.push(`<section class="hsec goals-box">
+    <h2>${icon("target", 18)} Goals ${GOALS_YEAR()}${new Date().getFullYear() < GOALS_YEAR() ? ` <span class="muted small">preview on ${new Date().getFullYear()}</span>` : ""} <button class="btn link small" data-action="nav" data-kind="movie" data-tab="stats">Statistics</button></h2>
+    ${goalsHtml(new Date().getFullYear())}
   </section>`);
 
   main.innerHTML = `
@@ -1641,6 +1746,8 @@ function openSheet(kind, id) {
   id = String(id);
   state.open = { kind, id };
   state.preview = null;
+  const mineNew = get(kind, "mine", id);
+  if (mineNew?.newOn) updateDoc(ref(kind, "mine", id), { newOn: deleteField() }).catch(() => {}); // seen it: no longer new
   const o = kind === "tv" && get(kind, "ours", id);
   if (o && isNew(o)) updateDoc(ref(kind, "ours", id), clearNew("ours", o)).catch(() => {});
   const x = get(kind, activeScope(kind, id) || "mine", id);
@@ -1681,11 +1788,35 @@ function movieStars(r) {
 
 const STATUS_BTNS = { tv: [["want", "Watchlist"], ["watching", "Watching"], ["done", "Finished"], ["dropped", "Dropped"]] };
 
+// "Where did you watch it?": a dropdown with the places you have used before, and "New place…" last
+function whereField(cur) {
+  const places = [...new Set(list("movie", "mine").map((m) => m.where).filter(Boolean))].sort((a, b) => a.localeCompare(b, "sv"));
+  return `<select id="whereSel" class="field">
+      <option value="" ${cur ? "" : "selected"}>Not set</option>
+      ${places.map((w) => `<option value="${esc(w)}" ${w === cur ? "selected" : ""}>${esc(w)}</option>`).join("")}
+      <option value="__new">New place…</option>
+    </select>
+    <input id="whereText" class="where-new" hidden placeholder="Name of the new place, for example Bio, Roy" autocomplete="off">`;
+}
+// A place is saved as soon as you pick it (or when you leave the field for a new place)
+document.addEventListener("change", (e) => {
+  const id = state.open?.id;
+  if (!id || (e.target.id !== "whereSel" && e.target.id !== "whereText")) return;
+  if (e.target.id === "whereSel") {
+    const input = $("#whereText");
+    input.hidden = e.target.value !== "__new";
+    if (!input.hidden) return input.focus();
+  }
+  const v = (e.target.id === "whereSel" ? e.target.value : e.target.value).trim();
+  if (e.target.id === "whereText" && !v) return;
+  save("movie", "mine", id, { where: v || deleteField() }).then(() => toast(v ? `Saved: ${v}` : "Place removed"));
+});
+
 function renderSheet() {
   const el = $("#sheet");
   if (!state.open) return;
   // Do not redraw while you are typing a comment (the text would be lost)
-  if (["reviewText", "whereText", "seenDate", "noteText"].includes(document.activeElement?.id)) return;
+  if (["reviewText", "whereText", "whereSel", "seenDate", "noteText", "wrongQ"].includes(document.activeElement?.id)) return;
   const { kind, id } = state.open;
   const mine = get(kind, "mine", id), ours = get(kind, "ours", id);
   const scope = activeScope(kind, id);
@@ -1720,6 +1851,7 @@ function renderSheet() {
     myBlock = `
       <section>
         <h3>${mine.seenAt ? `You saw it ${fmtSeen(mine.seenAt)}` : "You have seen it"} <button class="btn link small" data-action="unseen">Not seen</button></h3>
+        ${mine.runtime && mine.runtime <= SHORT_MAX ? `<button class="btn link small" data-action="shortMove" data-id="${mine.tmdbId}">This is a short: move to Shorts</button>` : ""}
         ${mine.views?.length > 1 ? `<p class="muted small">Seen ${mine.views.length} times: ${mine.views.map((d) => fmtSeen(new Date(d + "T12:00:00").getTime())).join(", ")}</p>` : ""}
         <button class="btn link small" data-action="seenAgain">＋ Seen it again today</button>
         ${mine.rewatch
@@ -1730,8 +1862,7 @@ function renderSheet() {
         <label class="field-label" for="seenDate">${mine.views?.length > 1 ? "Date of the latest viewing" : "When did you see it?"}</label>
         <input id="seenDate" inputmode="numeric" placeholder="YYYY-MM-DD" pattern="\\d{4}-\\d{2}-\\d{2}" value="${esc(lastView(mine) || "")}" autocomplete="off">
         <label class="field-label" for="whereText">Where did you watch it?</label>
-        <input id="whereText" list="wherePlaces" value="${esc(mine.where || "")}" placeholder="For example Bio, Roy or Netflix" autocomplete="off">
-        <datalist id="wherePlaces">${[...new Set(list("movie", "mine").map((m) => m.where).filter(Boolean))].sort().map((w) => `<option value="${esc(w)}">`).join("")}</datalist>
+        ${whereField(mine.where)}
         <label class="field-label" for="noteText">Note <span class="muted">(for example GFF2026#21 if you saw it at the festival)</span></label>
         <input id="noteText" value="${esc(mine.note || "")}" placeholder="Note" autocomplete="off">
         ${!mine.note ? `<button class="chip small" data-action="useGffNumber">Use ${esc(nextGffNote())}</button>` : ""}
@@ -1845,6 +1976,7 @@ function renderSheet() {
         ${x.overview ? `<p class="overview">${esc(x.overview)}</p>` : `<p class="muted">No description available.</p>`}
         ${facts ? `<div class="facts small">${facts}</div>` : ""}
         <div class="links">${links.map(([href, label]) => `<a class="linkbtn" href="${esc(href)}" target="_blank" rel="noopener">${label} ↗</a>`).join("")}</div>
+        ${kind === "movie" && mine ? wrongMovieHtml(mine) : ""}
         ${kind === "tv" && x.nextAir ? `<p class="muted small">Next episode (${epLabel(x.nextAir)}) airs ${fmtDate(x.nextAir.date)}.</p>` : ""}
         ${providersSection(x, scope === "ours" ? ourServices() : myServices(), scope === "ours" ? "Where can we watch it?" : "Where can I watch it?")}
         ${mine ? labelsSection(kind, mine) : ""}
@@ -1978,6 +2110,7 @@ function renderSettings() {
             <button class="btn wide" data-action="backup">Download backup</button>
           </section>
           <section id="importBox"></section>
+          <section id="exportBox"></section>
           <details class="fold"><summary><h3>Streaming services</h3></summary><section>
             <p class="muted small">Pick the services you have. The same for both of you. Only these services are shown, and Help me pick only suggests things on them. Pick none to show all.</p>
             <div id="svcOthers"></div>
@@ -1988,6 +2121,7 @@ function renderSettings() {
       </div>`;
     $("#svcFilter").oninput = (e) => { svcQuery = e.target.value; renderSettings(); };
     renderImport();
+    renderExport();
   }
   const shared = sharedSettings();
   const mine = new Set(shared.services);
@@ -2113,6 +2247,20 @@ function renderImport() {
       <button class="btn link small" data-action="importReset">Cancel</button>`;
   } else if (imp.phase === "applied") {
     body = `<p><b>Done.</b> ${imp.applied} movies updated or added.</p><button class="btn link small" data-action="importReset">Import another file</button>`;
+  } else if (imp.fixes) {
+    body = imp.fixes.length ? `<p>These <b>${imp.fixes.length}</b> movies were matched to the wrong title on TMDB. Your date, rating, place, note, comment and labels move to the right one. Untick any you want to keep as they are.</p>
+      <ul class="fix-list">${imp.fixes.map((f, i) => `<li><label><input type="checkbox" data-fix="${i}" ${imp.fixKeep[i] ? "checked" : ""}> <span><b>${esc(f.title)}</b><br><span class="muted small">Now: ${esc(f.now)}</span><br><span class="small">Right: ${esc(f.right)}</span></span></label></li>`).join("")}</ul>
+      <button class="btn primary wide" data-action="fixesApply">Fix ${imp.fixKeep.filter(Boolean).length} movie${imp.fixKeep.filter(Boolean).length === 1 ? "" : "s"}</button>
+      <button class="btn link small" data-action="importReset">Cancel</button>`
+      : `<p>Nothing to fix: none of the movies in the file are wrong in your list any more.</p><button class="btn link small" data-action="importReset">OK</button>`;
+  } else if (imp.fixesDone != null) {
+    body = `<p><b>Done.</b> ${imp.fixesDone} movies fixed.${imp.fixesFailed ? ` ${imp.fixesFailed} could not be fixed (TMDB did not answer), run the file again later.` : ""}</p><button class="btn link small" data-action="importReset">OK</button>`;
+  } else if (imp.shorts) {
+    body = `<p>The file has <b>${imp.shorts.length}</b> short films. They go to Shorts, not to your movies. Shorts you already have are filled in, not added twice.</p>
+      <button class="btn primary wide" data-action="shortsImport">Save shorts</button>
+      <button class="btn link small" data-action="importReset">Cancel</button>`;
+  } else if (imp.shortsDone) {
+    body = `<p><b>Done.</b> ${imp.shortsDone} shorts saved. You find them under Movies → Shorts.</p><button class="btn link small" data-action="importReset">Import another file</button>`;
   } else if (imp.details) {
     body = `
       <p>The file has details for <b>${imp.details.length}</b> movies: length, genres, country, directors and viewing dates. Nothing needs to be looked up.</p>
@@ -2129,13 +2277,16 @@ function renderImport() {
       <p class="muted small">Choose an import file that Claude made from your Letterboxd export and spreadsheet.</p>
       <label class="btn wide filebtn">Choose file…<input id="importFile" type="file" accept=".json,application/json" hidden></label>`;
   }
-  box.innerHTML = `<h3>Import movies</h3>${body}`;
+  box.innerHTML = `<h3>Import movies and shorts</h3>${body}`;
   box.querySelectorAll("[data-keep]").forEach((cb) => (cb.onchange = () => { imp.keep[cb.dataset.keep] = cb.checked; }));
+  box.querySelectorAll("[data-fix]").forEach((cb) => (cb.onchange = () => { imp.fixKeep[cb.dataset.fix] = cb.checked; const b = box.querySelector("[data-action=fixesApply]"); if (b) { const n = imp.fixKeep.filter(Boolean).length; b.textContent = `Fix ${n} movie${n === 1 ? "" : "s"}`; } }));
   const input = $("#importFile");
   if (input) input.onchange = async (e) => {
     try {
       const data = JSON.parse(await e.target.files[0].text());
       if (data.kind === "serielistan-movie-details") imp.details = data.items;
+      else if (data.kind === "serielistan-shorts") imp.shorts = data.items;
+      else if (data.kind === "serielistan-movie-fixes") { imp.fixes = data.items.filter((f) => get("movie", "mine", f.from)); imp.fixKeep = imp.fixes.map(() => true); }
       else if (data.kind !== "serielistan-movie-import") throw new Error("This is not an import file from Claude.");
       else imp.items = data.items;
     } catch (err) { toast("Could not read the file: " + err.message); }
@@ -2363,22 +2514,35 @@ function viewings() {
   return out;
 }
 const hours = (vs) => vs.reduce((s, v) => s + (v.m.runtime || 0), 0) / 60;
+// Tables: whole hours, rounded to the nearest hour (79.5 h -> 80 h). Per month under 10 h keeps one decimal.
+// The big numbers at the top show hours and minutes: "1018 h 47 min".
 const fmtH = (h) => `${Math.round(h)} h`;
+const fmtHm = (h) => (h < 10 ? `${h.toFixed(1)} h` : fmtH(h));
+const fmtHMin = (h) => fmtDuration(Math.round(h * 60)) || "0 min";
 function topList(vs, keyFn, n = 5) {
   const c = new Map();
   for (const v of vs) for (const k of [].concat(keyFn(v.m) || [])) if (k) c.set(k, (c.get(k) || 0) + 1);
   return [...c.entries()].sort((a, b) => b[1] - a[1] || String(a[0]).localeCompare(String(b[0]))).slice(0, n);
 }
-const statsState = { year: new Date().getFullYear() }; // null = all years
+const OTHER_PLACES = ["other", "plex", "tv", "nedladdad", "flygfilm", "iptv"];
+const statsState = { year: new Date().getFullYear(), scope: (() => { try { return localStorage.getItem("stats-scope") || "all"; } catch { return "all"; } })() }; // year null = all years
+// All / Without GFF / GFF only. GFF only shows the festival view.
+const STATS_SCOPES = [["all", "All"], ["nogff", "Without GFF"], ["gff", "GFF only"]];
+const scopeSeg = () => `<div class="modes scope">${STATS_SCOPES.map(([k, l]) => `<button class="${statsState.scope === k ? "on" : ""}" data-action="statsScope" data-s="${k}">${l}</button>`).join("")}</div>`;
 
 function renderStats() {
+  if (statsState.scope === "gff") return renderGff();
   const main = $("#main");
   main.dataset.view = "stats";
-  const all = viewings();
+  const noGff = statsState.scope === "nogff";
+  const all = viewings().filter((v) => !noGff || !v.gff);
   const now = new Date();
   const years = [...new Set(all.map((v) => v.year).filter(Boolean))].sort((a, b) => b - a);
   const sel = statsState.year;
   const vs = sel ? all.filter((v) => v.year === sel) : all;
+  const goalYear = sel || now.getFullYear();
+  // Goals only belong to the current goal year; before it starts they are previewed on this year
+  const showGoals = goalYear === now.getFullYear();
   const missingDetails = list("movie", "mine").filter((m) => m.status === "seen" && !m.runtime).length;
 
   // 1. Tiles
@@ -2394,17 +2558,17 @@ function renderStats() {
   const tiles = `
     <div class="tiles">
       <div class="tile"><div class="v">${vs.length}</div><div class="l">movies${sel ? "" : " in total"}</div></div>
-      <div class="tile"><div class="v">${fmtH(hours(vs))}</div><div class="l">watched</div></div>
+      <div class="tile"><div class="v">${fmtHMin(hours(vs))}</div><div class="l">watched</div></div>
       <div class="tile"><div class="v">${avg ? avg.toFixed(1) + " ★" : "–"}</div><div class="l">average rating</div></div>
-      ${compare || `<div class="tile"><div class="v">${vs.filter((v) => !v.gff).length}</div><div class="l">outside GFF</div></div>`}
+      ${compare || (noGff ? "" : `<div class="tile"><div class="v">${vs.filter((v) => !v.gff).length}</div><div class="l">outside GFF</div></div>`)}
     </div>`;
 
   // 3. Per year
   const perYear = years.map((y) => {
     const yv = all.filter((v) => v.year === y);
     const months = y === now.getFullYear() ? now.getMonth() + 1 : 12;
-    const ng = yv.filter((v) => !v.gff);
-    return `<tr class="${sel === y ? "sel" : ""}"><td>${y}</td><td>${yv.length}</td><td>${fmtH(hours(yv))}</td><td>${(yv.length / months).toFixed(1)}</td><td>${ng.length}</td><td>${fmtH(hours(ng))}</td></tr>`;
+    const pm = (n) => (n / months).toFixed(1);
+    return `<tr class="${sel === y ? "sel" : ""}"><td>${y}</td><td>${yv.length}</td><td class="pm">${pm(yv.length)}</td><td>${fmtH(hours(yv))}</td><td class="pm">${fmtHm(hours(yv) / months)}</td></tr>`;
   }).join("");
 
   // 4. Month by month
@@ -2416,6 +2580,16 @@ function renderStats() {
         return `<td style="--a:${n ? 0.15 + 0.85 * (n / maxCell) : 0}">${n || ""}</td>`;
       }).join("")}</tr>`).join("")}
     </tbody></table>`;
+
+  // One year: movies per month as bars, January to December
+  let monthBars = "";
+  if (sel) {
+    const months = sel === now.getFullYear() ? now.getMonth() + 1 : 12;
+    const counts = MONTHS.map((_, i) => vs.filter((v) => v.month === i).length);
+    const max = Math.max(1, ...counts);
+    monthBars = `<section class="card stat"><h3>Per month ${sel} <span class="muted small">Average ${(vs.length / months).toFixed(1)} movies · ${fmtHm(hours(vs) / months)}</span></h3>
+      <div class="hist months">${MONTHS.map((mn, i) => `<div class="hcol${i >= months ? " future" : ""}"><div class="hbar" style="height:${Math.round((counts[i] / max) * 100)}%"><span>${counts[i] || ""}</span></div><div class="hlab">${mn}</div></div>`).join("")}</div></section>`;
+  }
 
   // 5. Top lists
   const top = (title, rows, fmt = (k) => esc(k)) => `
@@ -2433,12 +2607,18 @@ function renderStats() {
   // "Bio, Roy" is the cinema Roy; everything else (Netflix, Draken, Nedladdad …) is somewhere else
   const isCinema = (w) => /^bio\b/i.test(w || "");
   const cinemaRows = topList(vs.filter((v) => isCinema(v.m.where)), (m) => m.where.replace(/^bio,?\s*/i, "") || "Cinema", 50);
-  const otherRows = topList(vs.filter((v) => v.m.where && !isCinema(v.m.where)), (m) => m.where, 10);
-  const cinema = cinemaRows.reduce((sum, [, n]) => sum + n, 0);
+  // Other = not a cinema and not a streaming service: Other, Plex and TV
+  const isOtherPlace = (w) => OTHER_PLACES.includes((w || "").trim().toLowerCase());
+  const streamRows = topList(vs.filter((v) => v.m.where && !isCinema(v.m.where) && !isOtherPlace(v.m.where)), (m) => m.where, 20);
+  const otherRows = topList(vs.filter((v) => isOtherPlace(v.m.where)), (m) => m.where, 10);
+  const sum = (rows) => rows.reduce((t, [, n]) => t + n, 0);
+  const cinema = sum(cinemaRows), streaming = sum(streamRows), other = sum(otherRows);
   const withWhere = vs.filter((v) => v.m.where).length;
+  const pc = (n) => `${Math.round((n / withWhere) * 100)} %`;
   const where = `
-    ${withWhere ? `<p class="small">${Math.round((cinema / withWhere) * 100)} % at the cinema · ${withWhere - cinema} elsewhere <span class="muted">(${withWhere} of ${vs.length} have a place)</span></p>` : ""}
-    <div class="tops">${top("Cinemas", cinemaRows)}${top("Elsewhere", otherRows)}</div>`;
+    ${withWhere ? `<p class="small">${pc(cinema)} at the cinema · ${pc(streaming)} streaming · ${pc(other)} other ${withWhere < vs.length ? `<button class="btn link small" data-action="noPlace">(${withWhere} of ${vs.length} have a place)</button>` : `<span class="muted">(all ${vs.length} have a place)</span>`}</p>` : ""}
+    ${statsState.noPlace && withWhere < vs.length ? `<ol class="best goal-list">${vs.filter((v) => !v.m.where).sort((a, b) => b.at - a.at).map((v) => `<li data-action="open" data-kind="movie" data-id="${v.m.tmdbId}"><span>${esc(v.m.title)} <span class="muted">${esc(yearShown(v.m))}</span></span><span class="muted small">${fmtDate(v.at)}</span></li>`).join("")}</ol>` : ""}
+    <div class="tops three">${top(`Cinemas · ${cinema}`, cinemaRows)}${top(`My streaming · ${streaming}`, streamRows)}${top(`Other · ${other}`, otherRows)}</div>`;
 
   // 7. Ratings
   const steps = [0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5];
@@ -2452,22 +2632,532 @@ function renderStats() {
     }).join("")}</div>
     ${best.length ? `<h4>Highest rated</h4><ol class="best">${best.map((m) => `<li data-action="open" data-kind="movie" data-id="${m.tmdbId}"><span>${esc(m.title)} <span class="muted">${esc(yearShown(m))}</span></span><span class="stars">${starText(m.myRating)}</span></li>`).join("")}</ol>` : ""}`;
 
-  main.innerHTML = `${pageH1("Movies · Stats")}
+  main.innerHTML = `${pageH1("Movies · Statistics")}${scopeSeg()}
     <div class="chips">
       <button class="chip ${sel ? "" : "on"}" data-action="statsYear" data-y="">All years</button>
       ${years.map((y) => `<button class="chip ${sel === y ? "on" : ""}" data-action="statsYear" data-y="${y}">${y}</button>`).join("")}
     </div>
     ${missingDetails > 50 ? `<div class="notice small">Hours, countries, genres and directors are missing for ${missingDetails} movies. Import the details file from Claude under <a href="#" data-action="menu">Settings → Import movies</a>.</div>` : ""}
     ${tiles}
-    <section class="card stat"><h3>Goals</h3><p class="muted small">Goals for 2027 (how many movies, and what kinds) are coming here.</p></section>
-    <section class="card stat"><h3>Per year</h3>
-      <table class="yt"><thead><tr><th>Year</th><th>Movies</th><th>Hours</th><th>/month</th><th>Excl. GFF</th><th>Hours</th></tr></thead><tbody>${perYear}</tbody></table>
-      <p class="muted small">Counted from 2020, when your sheet starts. Every viewing counts, also rewatches.</p>
+    ${monthBars}
+    ${showGoals ? `<section class="card stat"><h3>Goals ${GOALS_YEAR()}${goalYear < GOALS_YEAR() ? ` <span class="muted small">preview on ${goalYear}</span>` : ""} <button class="btn link small" data-action="goalsEdit">${statsState.editGoals ? "Done" : "Edit goals"}</button></h3>
+      ${statsState.editGoals ? goalsForm() : goalsHtml(goalYear)}</section>` : ""}
+    ${sel ? "" : `<section class="card stat"><h3>Per year</h3>
+      <div class="scroll-x"><table class="yt"><thead>
+        <tr><th>Year</th><th>Movies</th><th>per month</th><th>Hours</th><th>per month</th></tr></thead><tbody>${perYear}</tbody></table></div>
+      <p class="muted small">Counted from 2020, when your sheet starts. Every viewing counts, also rewatches. "Per month" uses the months so far this year.</p>
     </section>
-    <section class="card stat"><h3>Month by month</h3>${grid}</section>
+    <section class="card stat"><h3>Month by month</h3>${grid}</section>`}
     <section class="card stat"><h3>Top lists ${sel ? sel : "· all years"}</h3>${tops}</section>
     <section class="card stat"><h3>Where you watch</h3>${where}</section>
     <section class="card stat"><h3>Ratings</h3>${ratings}</section>`;
+}
+
+// ---------- Goals (personal, per year) ----------
+// GFF viewings never count towards a goal. A movie can count towards several sub-goals.
+// The goals are for 2027 and on. During 2026 they are shown as a preview on 2026. They never apply to earlier years.
+const GOALS_FROM = 2027;
+const GOALS_YEAR = () => Math.max(GOALS_FROM, new Date().getFullYear());
+const GOAL_DEFAULTS = { total: 50, animation: 1, documentary: 1, nonEnglish: 5, cinema: 2, pre1983: 1 };
+const SUBGOALS = [
+  ["animation", "Animated", (m) => (m.genres || []).includes("Animation")],
+  ["documentary", "Documentary", (m) => (m.genres || []).includes("Documentary")],
+  ["nonEnglish", "Not in English", (m) => !!m.originalLanguage && m.originalLanguage !== "en"],
+  ["cinema", "At the cinema", (m) => /^bio\b/i.test(m.where || "")],
+  ["pre1983", "Released before 1983", (m) => { const y = yearNum(m); return !!y && y < 1983; }],
+];
+const myGoals = () => ({ ...GOAL_DEFAULTS, ...(state.users[state.user.uid]?.goals || {}) });
+function goalsHtml(year) {
+  const g = myGoals();
+  const vs = viewings().filter((v) => v.year === year && !v.gff);
+  const n = vs.length;
+  const now = new Date();
+  const start = new Date(year, 0, 1), end = new Date(year + 1, 0, 1);
+  const part = Math.min(1, Math.max(0, (now - start) / (end - start)));
+  const expected = g.total * part;
+  const diff = Math.round(n - expected);
+  const weeksLeft = Math.max(0, (end - now) / (7 * DAY));
+  let pace = "";
+  if (n >= g.total) pace = `<b class="good">Done!</b>`;
+  else if (part >= 1) pace = `${g.total - n} short`;
+  else if (part > 0) {
+    pace = diff >= 0 ? `<span class="good">${diff ? `${diff} ahead of pace` : "On pace"}</span>`
+      : `${-diff} behind pace · ${((g.total - n) / Math.max(weeksLeft, 1)).toFixed(1)} a week to make it`;
+  }
+  const pct = Math.min(100, Math.round((n / g.total) * 100));
+  const open = goalOpen.key;
+  const subs = SUBGOALS.filter(([k]) => g[k] > 0).map(([k, label, test]) => {
+    const c = vs.filter((v) => test(v.m)).length, done = c >= g[k];
+    return `<button class="goal-chip ${done ? "done" : ""} ${open === k ? "open" : ""}" data-action="goalOpen" data-k="${k}">${done ? "✓ " : ""}${label} <b>${Math.min(c, g[k])}/${g[k]}</b></button>`;
+  }).join("");
+  // Tap a goal to see the movies that count for it
+  let listed = "";
+  if (open) {
+    const test = open === "total" ? () => true : SUBGOALS.find(([k]) => k === open)?.[2];
+    const hits = test ? vs.filter((v) => test(v.m)).sort((a, b) => b.at - a.at) : [];
+    listed = `<ol class="best goal-list">${hits.length ? hits.map((v) => `<li data-action="open" data-kind="movie" data-id="${v.m.tmdbId}"><span>${esc(v.m.title)} <span class="muted">${esc(yearShown(v.m))}</span></span><span class="muted small">${fmtDate(v.at)}</span></li>`).join("") : `<li class="muted small">None yet this year.</li>`}</ol>`;
+  }
+  return `<button class="goal-main ${open === "total" ? "open" : ""}" data-action="goalOpen" data-k="total"><b>${n}</b> of ${g.total} movies <span class="muted small">· not counting GFF</span></button>
+    <div class="bar big"><span style="width:${pct}%"></span></div>
+    <p class="small">${pace}</p>
+    ${subs ? `<div class="goal-chips">${subs}</div>` : ""}${listed}`;
+}
+const goalOpen = { key: null };
+const epKey = (n) => (n ? `S${n.s}E${n.e}` : "");
+const epsHidden = () => state.users[state.user.uid]?.epsHidden || {};
+function goalsForm() {
+  const g = myGoals();
+  const row = (k, label) => `<label class="goal-row"><span>${label}</span><input type="number" min="0" max="999" inputmode="numeric" data-goal="${k}" value="${g[k]}"></label>`;
+  return `<p class="muted small">Your own goals. GFF viewings never count. Set 0 to hide a goal.</p>
+    ${row("total", "Movies in a year")}
+    ${SUBGOALS.map(([k, label]) => row(k, label)).join("")}
+    <button class="btn small" data-action="goalsSave">Save goals</button>`;
+}
+
+// ---------- GFF statistics ----------
+// A GFF viewing is one with a GFF note for that year (for example GFF2026#21).
+const gffNo = (m) => { const r = /gff\s*\d{4}\s*#\s*(\d+)/i.exec(m.note || ""); return r ? Number(r[1]) : null; };
+function renderGff() {
+  const main = $("#main");
+  main.dataset.view = "gff";
+  const all = viewings().filter((v) => v.gff);
+  const years = [...new Set(all.map((v) => v.year))].sort((a, b) => b - a);
+  if (!years.length) { main.innerHTML = `${pageH1("Movies · Statistics")}${scopeSeg()}<p class="empty">No GFF viewings yet. A viewing counts as GFF when its Note says so, for example GFF2027#1.</p>`; return; }
+  const sel = statsState.year && years.includes(statsState.year) ? statsState.year : null;
+  const vs = sel ? all.filter((v) => v.year === sel) : all;
+  const avgOf = (list) => { const r = list.filter((v) => v.m.myRating); return r.length ? (r.reduce((s, v) => s + v.m.myRating, 0) / r.length).toFixed(1) + " ★" : "–"; };
+  const days = (list) => new Set(list.map((v) => new Date(v.at).toDateString())).size;
+  const perYear = years.map((y) => {
+    const yv = all.filter((v) => v.year === y), d = days(yv);
+    const cin = yv.filter((v) => /^bio\b/i.test(v.m.where || "")).length, dra = yv.filter((v) => /^draken$/i.test((v.m.where || "").trim())).length;
+    return `<tr class="${sel === y ? "sel" : ""}"><td>${y}</td><td>${yv.length}</td><td>${fmtH(hours(yv))}</td><td>${d}</td><td>${d ? (yv.length / d).toFixed(1) : "–"}</td><td class="sep">${cin}</td><td>${dra}</td><td class="sep">${avgOf(yv)}</td></tr>`;
+  }).join("");
+  const top = (title, rows, fmt = (k) => esc(k)) => `
+    <div class="toplist"><h4>${title}</h4>${rows.length ? `<ol>${rows.map(([k, n]) => `<li><span>${fmt(k)}</span><b>${n}</b></li>`).join("")}</ol>` : `<p class="muted small">No data yet</p>`}</div>`;
+  const best = [...new Set(vs.map((v) => v.m))].filter((m) => m.myRating).sort((a, b) => b.myRating - a.myRating || (gffNo(a) || 999) - (gffNo(b) || 999)).slice(0, 10);
+  const lst = sel ? [...vs].sort((a, b) => (gffNo(a.m) || 999) - (gffNo(b.m) || 999) || a.at - b.at) : [];
+  main.innerHTML = `${pageH1("Movies · Statistics")}${scopeSeg()}
+    <div class="chips">
+      <button class="chip ${sel ? "" : "on"}" data-action="statsYear" data-y="">All years</button>
+      ${years.map((y) => `<button class="chip ${sel === y ? "on" : ""}" data-action="statsYear" data-y="${y}">${y}</button>`).join("")}
+    </div>
+    <div class="tiles">
+      <div class="tile"><div class="v">${vs.length}</div><div class="l">movies at GFF</div></div>
+      <div class="tile"><div class="v">${fmtHMin(hours(vs))}</div><div class="l">watched</div></div>
+      <div class="tile"><div class="v">${days(vs) ? (vs.length / days(vs)).toFixed(1) : "–"}</div><div class="l">movies per festival day</div></div>
+      <div class="tile"><div class="v">${avgOf(vs)}</div><div class="l">average rating</div></div>
+    </div>
+    <section class="card stat"><h3>Per festival</h3>
+      <div class="scroll-x"><table class="yt"><thead><tr><th>Year</th><th>Movies</th><th>Hours</th><th>Festival days</th><th>Movies per day</th><th class="sep">In cinemas</th><th>At Draken</th><th class="sep">Rating</th></tr></thead><tbody>${perYear}</tbody></table></div></section>
+    ${best.length ? `<section class="card stat"><h3>Best rated ${sel || "· all years"}</h3><ol class="best">${best.map((m) => `<li data-action="open" data-kind="movie" data-id="${m.tmdbId}"><span>${esc(m.title)} <span class="muted">${esc(yearShown(m))}</span></span><span class="stars">${starText(m.myRating)}</span></li>`).join("")}</ol></section>` : ""}
+    <section class="card stat"><h3>Where the movies came from ${sel || "· all years"}</h3><div class="tops">
+      ${top("Countries", topList(vs, (m) => m.country, 8), (k) => esc(countryName(k)))}
+      ${top("Languages", topList(vs, (m) => m.originalLanguage, 8), (k) => esc(languageName(k)))}
+      ${top("Genres", topList(vs, (m) => m.genres, 8))}
+      ${top("Places", topList(vs, (m) => m.where, 8))}
+    </div></section>
+    ${sel ? `<section class="card stat"><h3>All movies at GFF ${sel}</h3>
+      <table class="yt gfflist"><thead><tr><th>#</th><th>Movie</th><th>Date</th><th>Where</th><th>Rating</th></tr></thead><tbody>
+      ${lst.map((v) => `<tr data-action="open" data-kind="movie" data-id="${v.m.tmdbId}"><td>${gffNo(v.m) ?? ""}</td><td>${esc(v.m.title)}</td><td>${fmtDate(v.at)}</td><td>${esc((v.m.where || "").replace(/^bio,?\s*/i, ""))}</td><td><span class="stars">${starText(v.m.myRating)}</span></td></tr>`).join("")}
+      </tbody></table></section>` : `<p class="muted small">Pick a year to see every movie in GFF-number order.</p>`}`;
+}
+
+// ---------- Wrong movie ----------
+// A movie matched to the wrong TMDB title (often from the import): everything you added moves to the right one.
+const wrongState = { id: null, results: null };
+// Fields that are yours, not TMDB's. They follow the movie to the right title.
+const MOVE_MINE = ["notShort", "status", "addedAt", "seenAt", "myRating", "review", "tags", "where", "note", "views", "rewatch", "myInterest", "exported", "updatedAt"];
+function wrongMovieHtml(m) {
+  if (wrongState.id !== String(m.tmdbId)) return `<p class="small"><button class="btn link small" data-action="wrongOpen">Wrong movie?</button></p>`;
+  const r = wrongState.results;
+  return `<section class="wrong-box">
+    <h3>Wrong movie?</h3>
+    <p class="muted small">Paste the link to the right movie on themoviedb.org, or write its title. Your date, rating, place, note, comment and labels move to it, and ${esc(m.title)} is removed.</p>
+    <div class="row-in"><input id="wrongQ" placeholder="themoviedb.org/movie/… or a title" autocomplete="off"><button class="btn small" data-action="wrongFind">Find</button></div>
+    ${r ? `<ul class="hlist">${r.length ? r.map((x) => `<li><span><b>${esc(x.title)}</b> <span class="muted">${esc((x.release_date || "").slice(0, 4))}</span></span> <button class="btn link small" data-action="wrongPick" data-to="${x.id}">This one</button></li>`).join("") : `<li class="muted small">Nothing found.</li>`}</ul>` : ""}
+    <button class="btn link small" data-action="wrongClose">Cancel</button>
+  </section>`;
+}
+async function replaceMovie(oldId, newId, ask = true) {
+  oldId = String(oldId); newId = String(newId);
+  const old = get("movie", "mine", oldId);
+  if (!old) return;
+  if (oldId === newId) return toast("That is the same movie");
+  const d = await fetchMovieData(newId);
+  if (ask && !confirm(`Move everything from ${old.title} to ${d.title} (${d.year})? ${old.title} is removed from your movies.`)) return;
+  const keep = Object.fromEntries(MOVE_MINE.filter((k) => old[k] != null).map((k) => [k, old[k]]));
+  const there = get("movie", "mine", newId);
+  if (there) {
+    // You already had the right movie: fill in what it lacks, and keep every viewing date
+    for (const k of Object.keys(keep)) if (there[k] != null && k !== "views" && !(k === "status" && keep.status === "seen")) delete keep[k];
+    const views = [...new Set([...(there.views || []), ...(old.views || [])])].sort();
+    if (views.length) keep.views = views;
+  }
+  await setDoc(ref("movie", "mine", newId), { ...(there || {}), ...baseData(d), ...keep });
+  // The shared copy, if there is one, moves too
+  const oldOurs = get("movie", "ours", oldId);
+  if (oldOurs && !get("movie", "ours", newId)) {
+    const shared = Object.fromEntries(Object.entries(oldOurs).filter(([k]) => !(k in d)));
+    await setDoc(ref("movie", "ours", newId), { ...baseData(d), ...shared });
+    await deleteDoc(ref("movie", "ours", oldId));
+  }
+  await deleteDoc(ref("movie", "mine", oldId));
+  wrongState.id = null; wrongState.results = null;
+  if (!ask) return true;
+  toast(`Moved to ${d.title}`);
+  state.open = { kind: "movie", id: newId }; // the open card now shows the right movie
+  renderSheet(); $("#sheet").scrollTop = 0;
+}
+document.addEventListener("click", async (e) => {
+  const t = e.target.closest("[data-action^='wrong']");
+  if (!t) return;
+  const id = state.open?.id;
+  try {
+    switch (t.dataset.action) {
+      case "wrongOpen": wrongState.id = String(id); wrongState.results = null; renderSheet(); return $("#wrongQ")?.focus();
+      case "wrongClose": wrongState.id = null; wrongState.results = null; return renderSheet();
+      case "wrongFind": {
+        const q = ($("#wrongQ")?.value || "").trim();
+        if (!q) return toast("Paste a link or write a title");
+        const link = /themoviedb\.org\/movie\/(\d+)/.exec(q) || /^(\d+)$/.exec(q);
+        if (link) return replaceMovie(id, link[1]);
+        const r = await tmdb("/search/movie", { query: q });
+        wrongState.results = (r.results || []).slice(0, 8);
+        $("#wrongQ")?.blur(); renderSheet(); $("#wrongQ").value = q; return;
+      }
+      case "wrongPick": return replaceMovie(id, t.dataset.to);
+    }
+  } catch (err) { toast("Could not move: " + err.message); }
+});
+document.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.id === "wrongQ") $("[data-action=wrongFind]")?.click(); });
+
+// ---------- Shorts ----------
+// Short films have their own log in users/{uid}/shorts, one document per viewing.
+// They are never mixed with feature films: not in Watched, statistics, goals, search, exports or Help me pick.
+const SHORT_MAX = 59; // minutes: under an hour is a short, as in your sheet. Such movies are offered a move to Shorts
+const foldPref = (k, dflt) => { try { const v = localStorage.getItem(k); return v == null ? dflt : v === "1"; } catch { return dflt; } };
+const shortsState = { logOpen: foldPref("shorts-log-open", false), yearsOpen: foldPref("shorts-years-open", true), year: null, scope: (() => { try { return localStorage.getItem("shorts-scope") || "all"; } catch { return "all"; } })(), edit: null, results: null };
+// Country names as in your sheet: USA and UK, the rest in full
+const shortCountry = (code) => ({ US: "USA", GB: "UK" })[code] || countryName(code);
+const shortIsGff = (s) => /gff/i.test(s.note || "");
+const shortYear = (s) => Number((s.date || "").slice(0, 4)) || null;
+const shortId = (title, date) => `${date || "nodate"}_${(title || "short").toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60) || "short"}`;
+const shortsRef = (id) => doc(db, "users", state.user.uid, "shorts", id);
+const allPlaces = () => [...new Set([...list("movie", "mine").map((m) => m.where), ...state.shorts.map((s) => s.where)].filter(Boolean))].sort((a, b) => a.localeCompare(b, "sv"));
+// Movies in your own list that are really shorts (40 minutes or less)
+const shortLookingMovies = () => list("movie", "mine").filter((m) => m.status === "seen" && m.runtime && m.runtime <= SHORT_MAX && !m.notShort);
+
+function listenShorts() {
+  unsubs.push(onSnapshot(collection(db, "users", state.user.uid, "shorts"), (snap) => {
+    state.shorts = snap.docs.map((d) => ({ ...d.data(), _id: d.id }));
+    state.shortsLoaded = true; state.shortsErr = null;
+    if (startedBackgroundWork) moveShortMovies();
+    if (state.tab.movie === "shorts" || settingsOpen) renderSoon();
+  }, (err) => { state.shortsErr = err; state.shortsLoaded = true; render(); }));
+}
+
+function shortForm(s) {
+  const r = shortsState.results;
+  const places = allPlaces();
+  return `<section class="card stat short-form">
+    <h3>${s._id ? "Edit short" : "Log a short"}</h3>
+    <label class="field-label" for="shTitle">Title</label>
+    <div class="row-in"><input id="shTitle" data-short value="${esc(s.title || "")}" placeholder="Title" autocomplete="off"><button class="btn small" data-action="shortFind">Find on TMDB</button></div>
+    ${r ? `<ul class="hlist sh-results">${r.length ? r.map((x) => `<li data-action="shortPick" data-id="${x.id}"><b>${esc(x.title)}</b> <span class="muted">${esc((x.release_date || "").slice(0, 4))}</span></li>`).join("") : `<li class="muted small">Not found on TMDB. Fill in the rest yourself.</li>`}</ul>` : ""}
+    <div class="grid2">
+      <div><label class="field-label" for="shDate">Date</label><input id="shDate" data-short inputmode="numeric" placeholder="YYYY-MM-DD" value="${esc(s.date || todayISO())}" autocomplete="off"></div>
+      <div><label class="field-label" for="shLen">Length (min)</label><input id="shLen" data-short inputmode="numeric" value="${esc(s.runtime ?? "")}" autocomplete="off"></div>
+      <div><label class="field-label" for="shYear">Year</label><input id="shYear" data-short inputmode="numeric" value="${esc(s.year || "")}" autocomplete="off"></div>
+      <div><label class="field-label" for="shCountry">Country</label><input id="shCountry" data-short value="${esc(s.country || "")}" autocomplete="off"></div>
+    </div>
+    <label class="field-label" for="shWhere">Where did you watch it?</label>
+    <select id="shWhere" class="field" data-short>
+      <option value="">Not set</option>
+      ${places.map((w) => `<option value="${esc(w)}" ${w === s.where ? "selected" : ""}>${esc(w)}</option>`).join("")}
+      <option value="__new">New place…</option>
+    </select>
+    <input id="shWhereNew" class="where-new" data-short hidden placeholder="Name of the new place" autocomplete="off">
+    <label class="field-label" for="shRating">Rating</label>
+    <select id="shRating" class="field" data-short>
+      <option value="">No rating</option>
+      ${[0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5].map((v) => `<option value="${v}" ${s.rating === v ? "selected" : ""}>${starText(v)} ${v}</option>`).join("")}
+    </select>
+    <label class="field-label" for="shNote">Note <span class="muted">(for example GFF2027 if you saw it at the festival)</span></label>
+    <input id="shNote" data-short value="${esc(s.note || "")}" placeholder="Note" autocomplete="off">
+    <label class="field-label" for="shComment">Comment</label>
+    <textarea id="shComment" data-short rows="3" placeholder="Write a comment…">${esc(s.comment || "")}</textarea>
+    <input type="hidden" id="shTmdb" value="${esc(s.tmdbId || "")}">
+    <div class="acts">
+      <button class="btn primary" data-action="shortSave">Save</button>
+      <button class="btn link small" data-action="shortCancel">Cancel</button>
+      ${s._id ? `<button class="btn link small red" data-action="shortDelete">Delete</button>` : ""}
+    </div>
+  </section>`;
+}
+
+function renderShorts() {
+  const main = $("#main");
+  main.dataset.view = "shorts";
+  const head = `${pageH1("Movies · Shorts")}`;
+  if (state.shortsErr) {
+    main.innerHTML = `${head}<div class="notice">Shorts need a small change in the database rules before they work. Follow the steps Claude gave you for <b>Firebase → Firestore → Rules</b>, then reload the app.<br><span class="muted small">${esc(state.shortsErr.code || state.shortsErr.message || "")}</span></div>`;
+    return;
+  }
+  if (!state.shortsLoaded) { main.innerHTML = `${head}<div class="splash"><div class="spinner"></div></div>`; return; }
+  const sc = shortsState.scope;
+  const all = state.shorts.filter((s) => sc === "all" || (sc === "gff") === shortIsGff(s));
+  const years = [...new Set(all.map(shortYear).filter(Boolean))].sort((a, b) => b - a);
+  const sel = shortsState.year && years.includes(shortsState.year) ? shortsState.year : null;
+  const vs = sel ? all.filter((s) => shortYear(s) === sel) : all;
+  const mins = (l) => l.reduce((t, s) => t + (Number(s.runtime) || 0), 0);
+  const rated = vs.filter((s) => s.rating);
+  const editing = shortsState.edit === "new" ? {} : shortsState.edit ? state.shorts.find((s) => s._id === shortsState.edit) : null;
+  const top = (title, rows) => `<div class="toplist"><h4>${title}</h4>${rows.length ? `<ol>${rows.map(([k, n]) => `<li><span>${esc(k)}</span><b>${n}</b></li>`).join("")}</ol>` : `<p class="muted small">No data yet</p>`}</div>`;
+  const count = (f, n = 8) => { const c = {}; vs.forEach((s) => { const k = f(s); if (k) c[k] = (c[k] || 0) + 1; }); return Object.entries(c).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "sv")).slice(0, n); };
+  const perYear = years.map((y) => { const yv = all.filter((s) => shortYear(s) === y); return `<tr class="${sel === y ? "sel" : ""}"><td>${y}</td><td>${yv.length}</td><td>${fmtDuration(mins(yv)) || "–"}</td><td>${yv.filter(shortIsGff).length}</td></tr>`; }).join("");
+  const log = [...vs].sort((a, b) => (b.date || "").localeCompare(a.date || "") || (a.title || "").localeCompare(b.title || "", "sv"));
+  const looks = shortLookingMovies();
+  main.innerHTML = `${head}
+    <div class="modes scope">${STATS_SCOPES.map(([k, l]) => `<button class="${sc === k ? "on" : ""}" data-action="shortScope" data-s="${k}">${l}</button>`).join("")}</div>
+    <div class="chips">
+      <button class="chip ${sel ? "" : "on"}" data-action="shortYear" data-y="">All years</button>
+      ${years.map((y) => `<button class="chip ${sel === y ? "on" : ""}" data-action="shortYear" data-y="${y}">${y}</button>`).join("")}
+    </div>
+    ${editing ? shortForm(editing) : `<button class="btn primary wide" data-action="shortNew">＋ Log a short</button>`}
+    ${looks.length ? `<div class="notice small"><b>${looks.length} ${looks.length === 1 ? "movie is" : "movies are"} under an hour long.</b> Move them here so they are not counted as feature films. ${looks.length > 1 ? `<button class="btn small" data-action="shortMoveAll">Move all ${looks.length} to Shorts</button>` : ""}
+      <ul class="hlist">${looks.map((m) => `<li><span data-action="open" data-kind="movie" data-id="${m.tmdbId}"><b>${esc(m.title)}</b> <span class="muted">${esc(yearShown(m))} · ${m.runtime} min</span></span> <span><button class="btn link small" data-action="shortMove" data-id="${m.tmdbId}">Move to Shorts</button> <button class="btn link small" data-action="shortKeep" data-id="${m.tmdbId}">Keep as movie</button></span></li>`).join("")}</ul></div>` : ""}
+    <div class="tiles">
+      <div class="tile"><div class="v">${vs.length}</div><div class="l">shorts${sel ? "" : " in total"}</div></div>
+      <div class="tile"><div class="v">${fmtDuration(mins(vs)) || "0 min"}</div><div class="l">watched</div></div>
+      <div class="tile"><div class="v">${vs.length ? Math.round(mins(vs) / vs.length) + " min" : "–"}</div><div class="l">average length</div></div>
+      <div class="tile"><div class="v">${rated.length ? (rated.reduce((t, s) => t + s.rating, 0) / rated.length).toFixed(1) + " ★" : "–"}</div><div class="l">average rating</div></div>
+    </div>
+    ${sel ? "" : `<details class="card stat logfold" id="shortYears" ${shortsState.yearsOpen ? "open" : ""}><summary><h3>Per year</h3></summary><div class="scroll-x"><table class="yt"><thead><tr><th>Year</th><th>Shorts</th><th>Time</th><th>At GFF</th></tr></thead><tbody>${perYear}</tbody></table></div></details>`}
+    <section class="card stat"><h3>Top lists ${sel || "· all years"}</h3><div class="tops">${top("Countries", count((s) => s.country))}${top("Places", count((s) => s.where))}</div></section>
+    <details class="card stat logfold" id="shortLog" ${shortsState.logOpen ? "open" : ""}><summary><h3>Log ${sel || "· all years"} <span class="muted small">${log.length}</span></h3></summary>
+      ${log.length ? `<div class="scroll-x"><table class="yt gfflist shortlog"><thead><tr><th>Date</th><th>Short</th><th>Length</th><th>Where</th><th>Rating</th></tr></thead><tbody>
+        ${log.map((s) => `<tr data-action="shortEdit" data-sid="${esc(s._id)}"><td>${fmtDate(s.date)}</td><td>${esc(s.title)} <span class="muted small">${esc([s.year, s.country].filter(Boolean).join(" · "))}${s.note ? ` · ${esc(s.note)}` : ""}</span></td><td>${s.runtime ? s.runtime + " min" : ""}</td><td>${esc((s.where || "").replace(/^bio,?\s*/i, ""))}</td><td><span class="stars">${starText(s.rating)}</span></td></tr>`).join("")}
+      </tbody></table></div>` : `<p class="muted small">No shorts logged yet.</p>`}</details>
+`;
+}
+
+function readShortForm() {
+  const v = (id) => ($("#" + id)?.value || "").trim();
+  let where = v("shWhere");
+  if (where === "__new") where = v("shWhereNew");
+  const runtime = Number(v("shLen")), rating = Number(v("shRating"));
+  return {
+    title: v("shTitle"), date: v("shDate"), runtime: runtime > 0 ? Math.round(runtime) : null, year: v("shYear") || null, country: v("shCountry") || null,
+    where: where || null, rating: rating || null, note: v("shNote") || null, comment: v("shComment") || null, tmdbId: Number(v("shTmdb")) || null,
+  };
+}
+
+// Save one short. A viewing of the same title within a few days is the same viewing: it is filled in, not added twice.
+// Titles are compared without case and punctuation, and also against other titles of the same short
+// (a short from Letterboxd has its English title, the same one in your sheet often its Swedish title).
+const titleKey = (t) => (t || "").toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]/g, "");
+async function putShort(s, replaceId, altTitles = []) {
+  const keys = new Set([s.title, ...altTitles].map(titleKey).filter(Boolean));
+  const near = state.shorts.find((x) => x._id !== replaceId && keys.has(titleKey(x.title))
+    && Math.abs(new Date(x.date) - new Date(s.date)) <= 3 * DAY);
+  const clean = Object.fromEntries(Object.entries(s).filter(([, v]) => v != null && v !== ""));
+  if (near && !replaceId) {
+    const fill = Object.fromEntries(Object.entries(clean).filter(([k]) => near[k] == null || near[k] === ""));
+    if (Object.keys(fill).length) await updateDoc(shortsRef(near._id), fill);
+    return near._id;
+  }
+  const id = replaceId || shortId(s.title, s.date);
+  await setDoc(shortsRef(id), { ...clean, addedAt: Date.now() });
+  return id;
+}
+
+// The log folds open and shut; the app remembers which on this device
+document.addEventListener("toggle", (e) => {
+  const key = { shortLog: ["logOpen", "shorts-log-open"], shortYears: ["yearsOpen", "shorts-years-open"] }[e.target.id];
+  if (!key) return;
+  shortsState[key[0]] = e.target.open;
+  try { localStorage.setItem(key[1], e.target.open ? "1" : "0"); } catch {}
+}, true);
+document.addEventListener("change", (e) => {
+  if (e.target.id === "shWhere") { const n = $("#shWhereNew"); n.hidden = e.target.value !== "__new"; if (!n.hidden) n.focus(); }
+});
+
+document.addEventListener("click", async (e) => {
+  const t = e.target.closest("[data-action^='short']");
+  if (!t) return;
+  const a = t.dataset.action;
+  try {
+    switch (a) {
+      case "shortScope": shortsState.scope = t.dataset.s; try { localStorage.setItem("shorts-scope", t.dataset.s); } catch {} return render();
+      case "shortYear": shortsState.year = t.dataset.y ? Number(t.dataset.y) : null; return render();
+      case "shortNew": shortsState.edit = "new"; shortsState.results = null; render(); return $("#shTitle")?.focus();
+      case "shortEdit": shortsState.edit = t.dataset.sid; shortsState.results = null; render(); return $(".short-form")?.scrollIntoView({ block: "start", behavior: "smooth" });
+      case "shortCancel": shortsState.edit = null; shortsState.results = null; return render();
+      case "shortFind": {
+        const q = ($("#shTitle")?.value || "").trim();
+        if (!q) return toast("Write a title first");
+        const keep = readShortForm();
+        const r = await tmdb("/search/movie", { query: q });
+        shortsState.results = (r.results || []).slice(0, 6);
+        render();
+        const s = shortsState.edit === "new" ? null : state.shorts.find((x) => x._id === shortsState.edit);
+        // keep what you had typed
+        for (const [id, k] of [["shTitle", "title"], ["shDate", "date"], ["shLen", "runtime"], ["shYear", "year"], ["shCountry", "country"], ["shNote", "note"], ["shComment", "comment"]]) if ($("#" + id) && keep[k] != null) $("#" + id).value = keep[k];
+        void s; return;
+      }
+      case "shortPick": {
+        const d = await tmdb(`/movie/${t.dataset.id}`, { language: "en-US" });
+        const set = (id, v) => { if ($("#" + id) && v != null && v !== "") $("#" + id).value = v; };
+        set("shTitle", d.title); set("shYear", (d.release_date || "").slice(0, 4)); set("shLen", d.runtime || "");
+        set("shCountry", d.production_countries?.[0] ? shortCountry(d.production_countries[0].iso_3166_1) : ""); set("shTmdb", d.id);
+        shortsState.results = null; t.closest("ul")?.remove();
+        return;
+      }
+      case "shortSave": {
+        const s = readShortForm();
+        if (!s.title) return toast("The short needs a title");
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(s.date)) return toast("Write the date as YYYY-MM-DD");
+        const old = shortsState.edit !== "new" ? shortsState.edit : null;
+        const newId = old && shortId(s.title, s.date) !== old ? null : old;
+        if (old && !newId) await deleteDoc(shortsRef(old)); // title or date changed: the id follows them
+        await putShort(s, newId || (old ? shortId(s.title, s.date) : null));
+        shortsState.edit = null; shortsState.results = null;
+        toast(`Saved: ${s.title}`); return render();
+      }
+      case "shortDelete": {
+        const s = state.shorts.find((x) => x._id === shortsState.edit);
+        if (!s || !confirm(`Delete ${s.title} (${fmtDate(s.date)}) from Shorts?`)) return;
+        await deleteDoc(shortsRef(s._id));
+        shortsState.edit = null; toast("Deleted"); return render();
+      }
+      case "shortMove": return moveToShorts(t.dataset.id);
+      case "shortMoveAll": {
+        const all = shortLookingMovies();
+        if (!confirm(`Move all ${all.length} to Shorts? They are removed from your movies. A short you already have (same title or original title, within 3 days) is filled in, not added twice.`)) return;
+        t.disabled = true;
+        for (const [i, m] of all.entries()) { t.textContent = `Moving ${i + 1} of ${all.length}…`; await moveToShorts(m.tmdbId, false); await new Promise((r) => setTimeout(r, 300)); }
+        toast(`${all.length} moved to Shorts`); return;
+      }
+      case "shortKeep": return updateDoc(ref("movie", "mine", t.dataset.id), { notShort: true });
+      case "shortsImport": {
+        const items = imp.shorts; imp.shorts = null;
+        let n = 0;
+        for (const it of items) { await putShort(it); n++; }
+        toast(`${n} shorts imported`); imp.shortsDone = n; return renderImport();
+      }
+    }
+  } catch (err) { toast("Could not save: " + err.message); }
+});
+
+// A movie that is really a short: every viewing becomes a short, and the movie leaves your movie list
+async function moveToShorts(id, ask = true) {
+  const m = get("movie", "mine", String(id)) || list("movie", "mine").find((x) => String(x.tmdbId) === String(id));
+  if (!m) return;
+  if (ask && !confirm(`Move ${m.title} to Shorts? It is removed from your movies, so it no longer counts in your movie statistics.`)) return;
+  const dates = (m.views?.length ? m.views : [lastView(m) || todayISO()]);
+  const country = m.country ? shortCountry(m.country) : null;
+  for (const date of dates) {
+    await putShort({ title: m.title, date, runtime: m.runtime || null, year: yearNum(m) ? String(yearNum(m)) : null, country,
+      where: m.where || null, rating: m.myRating || null, note: m.note || null, comment: m.review || null, tmdbId: m.tmdbId }, null, [m.originalTitle]);
+  }
+  await deleteDoc(ref("movie", "mine", m.tmdbId));
+  if (state.open?.kind === "movie" && String(state.open.id) === String(m.tmdbId)) closeSheet();
+  if (ask) toast(`${m.title} moved to Shorts`);
+}
+
+// ---------- Exports ----------
+// "New since": viewings dated after the date you choose (by default, the day you last exported that way).
+// "Everything": all viewings. Rating, place, note and comment belong to the movie, so they go on its latest viewing.
+const EXPORT_START = "2026-11-26"; // the day your sheet and Letterboxd were imported
+const lastExport = (k) => state.users[state.user.uid]?.exports?.[k] || EXPORT_START;
+// Each exported viewing is remembered on the movie (exported.sheet / exported.lb), so "New" never repeats
+// a viewing and never misses one logged later the same day. Viewings before the date are left out.
+function exportRows(from, k) {
+  const rows = [];
+  for (const m of list("movie", "mine")) {
+    if (m.status !== "seen") continue;
+    const dates = (m.views?.length ? [...m.views] : m.seenAt ? [new Date(m.seenAt).toLocaleDateString("sv-SE")] : []).sort();
+    const done = new Set(k ? m.exported?.[k] || [] : []);
+    dates.forEach((d, i) => {
+      if (from && (d < from || done.has(d))) return;
+      rows.push({ m, date: d, rewatch: i > 0, latest: i === dates.length - 1 });
+    });
+  }
+  return rows.sort((a, b) => a.date.localeCompare(b.date) || a.m.title.localeCompare(b.m.title));
+}
+// Your sheet uses IMDb's genre names and short country names
+const IMDB_GENRE = { "Science Fiction": "Sci-Fi", "TV Movie": "", "Music": "Music" };
+const SHEET_COUNTRY = { US: "USA", GB: "UK" };
+const longDate = (d) => { const x = new Date(d + "T12:00:00"); return `${x.getDate()} ${x.toLocaleDateString("en-GB", { month: "long" })} ${x.getFullYear()}`; };
+const hmm = (min) => (min ? `${Math.floor(min / 60)}:${String(min % 60).padStart(2, "0")}` : "");
+function sheetLines(rows) {
+  const clean = (v) => String(v ?? "").replace(/[\t\n\r]+/g, " ").trim();
+  return rows.map(({ m, date, latest }) => {
+    const g = (m.genres || []).map((x) => IMDB_GENRE[x] ?? x).filter(Boolean).slice(0, 3);
+    return [m.title, SHEET_COUNTRY[m.country] || (m.country ? countryName(m.country) : ""), yearShown(m), g[0], g[1], g[2], hmm(m.runtime),
+      latest ? m.where : "", longDate(date), m.myRating ? Math.round(m.myRating * 2) : "", latest ? m.note : ""].map(clean).join("\t");
+  });
+}
+function letterboxdCsv(rows) {
+  const q = (v) => { const t = String(v ?? ""); return /[",\n\r]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
+  const head = "Title,Year,tmdbID,WatchedDate,Rating,Rewatch,Review";
+  return [head, ...rows.map(({ m, date, rewatch, latest }) => {
+    const review = latest ? [m.note, m.review].filter(Boolean).join("\n\n") : "";
+    return [m.title, yearShown(m), m.tmdbId, date, m.myRating || "", rewatch ? "true" : "false", review].map(q).join(",");
+  })].join("\n");
+}
+function saveFile(name, text, type) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob(["\ufeff" + text], { type }));
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+function exportsHtml() {
+  const box = (k, title, text) => {
+    const from = lastExport(k), n = exportRows(from, k).length;
+    return `<div class="exp"><h4>${title}</h4><p class="muted small">${text}</p>
+      <div class="exp-row"><label class="small">From <input type="date" id="expFrom-${k}" value="${from}"></label>
+        <button class="btn small" data-action="export" data-k="${k}" data-full="">${icon("download", 16)} New (${n})</button>
+        <button class="btn small" data-action="export" data-k="${k}" data-full="1">Everything</button></div></div>`;
+  };
+  return `<h3>Export movies</h3>
+    ${box("sheet", "To your sheet (Sett)", "Copies the rows so you can paste them under the last row in the tab Sett, and saves them as a file too. Note goes in Kommentar. Rating is stars × 2.")}
+    ${box("lb", "To Letterboxd", "A file for Letterboxd: Settings → Import &amp; Export → Import your data. Dates, ratings and rewatches go to your diary; Note and Comment become the review.")}
+    <p class="muted small">"New" exports viewings from the date shown that have not been exported that way before (the number in brackets), and moves the date to the latest one exported. "Everything" is a full copy, for backup, and changes nothing.</p>`;
+}
+// Export sits in Settings, next to Import. Drawn when Settings opens and after an export.
+function renderExport() { const el = $("#exportBox"); if (el && state.user) el.innerHTML = exportsHtml(); }
+document.addEventListener("change", (e) => {
+  const k = e.target.id?.startsWith("expFrom-") && e.target.id.slice(8);
+  if (!k) return;
+  const btn = document.querySelector(`[data-action=export][data-k="${k}"][data-full=""]`);
+  if (btn) btn.innerHTML = `${icon("download", 16)} New (${exportRows(e.target.value || EXPORT_START, k).length})`;
+});
+async function doExport(k, full) {
+  const from = full ? null : ($(`#expFrom-${k}`)?.value || lastExport(k));
+  const rows = exportRows(from, full ? null : k);
+  if (!rows.length) return toast("Nothing new to export");
+  const stamp = todayISO();
+  if (k === "sheet") {
+    const text = sheetLines(rows).join("\n");
+    let copied = false;
+    try { await navigator.clipboard.writeText(text); copied = true; } catch {}
+    saveFile(`sett-${full ? "all" : "new"}-${stamp}.tsv`, text, "text/tab-separated-values");
+    toast(`${rows.length} rows ${copied ? "copied – paste them in Sett" : "saved as a file"}`);
+  } else {
+    saveFile(`letterboxd-${full ? "all" : "new"}-${stamp}.csv`, letterboxdCsv(rows), "text/csv");
+    toast(`${rows.length} viewings saved for Letterboxd`);
+  }
+  if (!full) {
+    const byMovie = new Map();
+    for (const r of rows) byMovie.set(r.m.tmdbId, [...(byMovie.get(r.m.tmdbId) || r.m.exported?.[k] || []), r.date]);
+    await Promise.all([...byMovie].map(([id, dates]) => updateDoc(ref("movie", "mine", id), { [`exported.${k}`]: [...new Set(dates)].sort() }).catch(() => {})));
+    const latest = rows[rows.length - 1].date;
+    await updateDoc(doc(db, "users", state.user.uid), { [`exports.${k}`]: latest > lastExport(k) ? latest : lastExport(k) }).catch(() => {});
+    setTimeout(renderExport, 300);
+  }
 }
 
 // Applies a details file from Claude (runtime, genres, country, directors, viewing dates). No searching.
@@ -2537,7 +3227,7 @@ function downloadBackup() {
     appVersion: APP_VERSION,
     user: { uid, email: state.user.email, name: myName(), ...state.users[uid] },
     settings: state.settings,
-    mine: { shows: list("tv", "mine"), movies: list("movie", "mine") },
+    mine: { shows: list("tv", "mine"), movies: list("movie", "mine"), shorts: state.shorts.map(({ _id, ...s }) => ({ id: _id, ...s })) },
     ours: { shows: list("tv", "ours"), movies: list("movie", "ours") },
   };
   const blob = new Blob([JSON.stringify(data, null, 1)], { type: "application/json" });
@@ -2655,11 +3345,12 @@ document.addEventListener("click", async (e) => {
     case "backup": return downloadBackup();
     case "importStart": return runImport();
     case "importApply": return applyImport();
-    case "importReset": Object.assign(imp, { items: null, details: null, phase: "idle", plan: null }); return renderImport();
+    case "importReset": Object.assign(imp, { items: null, details: null, shorts: null, shortsDone: 0, fixes: null, fixesDone: null, fixesFailed: 0, phase: "idle", plan: null }); return renderImport();
     case "useGffNumber": { const el = $("#noteText"); if (el) { el.value = nextGffNote(); el.focus(); } t.remove(); return; }
     case "saveReview": {
       const text = $("#reviewText")?.value.trim() || "";
-      const where = $("#whereText")?.value.trim() || "";
+      const sel = $("#whereSel")?.value || "";
+      const where = (sel === "__new" ? $("#whereText")?.value : sel)?.trim() || "";
       const date = ($("#seenDate")?.value || "").trim();
       if (date && (!/^\d{4}-\d{2}-\d{2}$/.test(date) || isNaN(new Date(date + "T12:00:00")) || date > todayISO())) {
         return toast("Write the date as YYYY-MM-DD, for example 2026-01-25");
@@ -2794,7 +3485,7 @@ document.addEventListener("click", async (e) => {
     case "pickDecade": { const v = t.dataset.v; p.decades = !v ? [] : p.decades.includes(v) ? p.decades.filter((d) => d !== v) : [...p.decades, v]; p.results = null; return render(); }
     case "pickMood": { const v = t.dataset.v; p.moods = !v ? [] : p.moods.includes(v) ? p.moods.filter((m) => m !== v) : [...p.moods, v]; p.results = null; return render(); }
     case "dismissNews": {
-      for (const [k, x] of newOnServices().filter(([k2]) => k2 === kind)) updateDoc(ref(k, "mine", x.tmdbId), { newOn: deleteField() }).catch(() => {});
+      for (const [k, x] of newOnServices().filter(([k2]) => t.dataset.kind === "all" || k2 === kind)) updateDoc(ref(k, "mine", x.tmdbId), { newOn: deleteField() }).catch(() => {});
       return;
     }
     case "myInterest": {
@@ -2897,7 +3588,34 @@ document.addEventListener("click", async (e) => {
       if (!confirm(`Mark ${m.title} as not seen? The date, rating, place, note and comment are removed.`)) return;
       return save("movie", "mine", id, { status: "want", seenAt: deleteField(), myRating: deleteField(), views: deleteField(), where: deleteField(), note: deleteField(), review: deleteField() });
     }
+    case "statsScope": statsState.scope = t.dataset.s; try { localStorage.setItem("stats-scope", t.dataset.s); } catch {} return render();
+    case "dismissEps": {
+      const patch = {};
+      for (const pair of (t.dataset.ids || "").split(",").filter(Boolean)) { const [sid, key] = pair.split(":"); patch[`epsHidden.${sid}`] = key || true; }
+      return updateDoc(doc(db, "users", uid), patch).catch((err) => toast("Could not save: " + err.message));
+    }
+    case "noPlace": statsState.noPlace = !statsState.noPlace; return render();
+    case "goalOpen": goalOpen.key = goalOpen.key === t.dataset.k ? null : t.dataset.k; return render();
+    case "goalsEdit": statsState.editGoals = !statsState.editGoals; return render();
+    case "goalsSave": {
+      const goals = {};
+      document.querySelectorAll("[data-goal]").forEach((el) => { goals[el.dataset.goal] = Math.max(0, Math.min(999, Number(el.value) || 0)); });
+      if (!goals.total) goals.total = GOAL_DEFAULTS.total;
+      await updateDoc(doc(db, "users", uid), { goals }).catch((err) => toast("Could not save: " + err.message));
+      statsState.editGoals = false; toast("Goals saved"); return render();
+    }
+    case "export": return doExport(t.dataset.k, !!t.dataset.full);
     case "statsYear": statsState.year = t.dataset.y ? Number(t.dataset.y) : null; return render();
+    case "fixesApply": {
+      const todo = imp.fixes.filter((_, i) => imp.fixKeep[i]);
+      t.disabled = true; let n = 0, failed = 0;
+      for (const f of todo) {
+        t.textContent = `Fixing ${n + failed + 1} of ${todo.length}…`;
+        try { if (await replaceMovie(f.from, f.to, false)) n++; } catch { failed++; }
+        await new Promise((r) => setTimeout(r, 400)); // let the list catch up before the next one (two can point to the same movie)
+      }
+      imp.fixes = null; imp.fixesDone = n; imp.fixesFailed = failed; return renderImport();
+    }
     case "importDetails": { const items = imp.details; imp.details = null; return applyDetails(items); }
     case "rate": {
       const n = Number(t.dataset.n);
