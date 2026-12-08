@@ -83,7 +83,7 @@ if (!configured) {
 }
 
 // Keep in step with VERSION in sw.js. Shown in the menu so you can check you have the latest.
-const APP_VERSION = "v1.4 beta (v81)";
+const APP_VERSION = "v1.4 beta (v82)";
 
 // Look for a new version on every start and when the app comes back to the foreground.
 // When a new service worker takes over, reload once so the new files are used.
@@ -719,6 +719,8 @@ function afterLoad() {
 
 // One-time moves when the app changes how data is stored.
 const movingIds = new Set();
+const KEEP_AS_MOVIES = [785338, 1041580, 723072, 1010857]; // Time to Pause, The Elephant Whisperers, Host, Leva tills jag dör
+let movingAll = false;
 // Runs when both your movies and your shorts have loaded
 function moveShortMovies() {
   if (!state.shortsLoaded || state.shortsErr || !state.loaded.movie.mine) return;
@@ -738,6 +740,17 @@ function moveShortMovies() {
       else await putShort({ title, date: day, runtime: m.runtime || null, country: "Sweden", where: m.where || null, note: m.note || null, tmdbId: tid, ...extra });
       await deleteDoc(ref("movie", "mine", mid));
     })().catch((err) => { movingIds.delete(mid); console.warn("Move to shorts failed", err); });
+  }
+  // Once: every seen movie under an hour moves to Shorts (you asked for it), except the ones you keep as movies
+  const me = state.users[state.user.uid] || {};
+  if (!me.shortsMoved && !movingAll) {
+    movingAll = true;
+    (async () => {
+      const all = shortLookingMovies().filter((m) => !KEEP_AS_MOVIES.includes(Number(m.tmdbId)) && !TO_SHORTS[m.tmdbId]);
+      for (const m of all) { await moveToShorts(m.tmdbId, false); await new Promise((r) => setTimeout(r, 300)); }
+      await updateDoc(doc(db, "users", state.user.uid), { shortsMoved: true });
+      if (all.length) toast(`${all.length} shorts moved from your movies to Shorts`);
+    })().catch((err) => { movingAll = false; console.warn("Moving shorts failed", err); });
   }
 }
 async function migrate() {
@@ -785,8 +798,8 @@ async function migrate() {
     movingIds.add(from);
     replaceMovie(from, to, false).catch((err) => { movingIds.delete(from); console.warn("Fix failed", err); });
   }
-  // Under an hour, but you keep them as movies: Time to Pause, The Elephant Whisperers, Host, Leva tills jag dör
-  for (const mid of [785338, 1041580, 723072, 1010857]) {
+  // Under an hour, but you keep them as movies
+  for (const mid of KEEP_AS_MOVIES) {
     const m = get("movie", "mine", mid);
     if (m && !m.notShort) updateDoc(ref("movie", "mine", mid), { notShort: true }).catch(() => {});
   }
@@ -2822,7 +2835,7 @@ document.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.
 // Short films have their own log in users/{uid}/shorts, one document per viewing.
 // They are never mixed with feature films: not in Watched, statistics, goals, search, exports or Help me pick.
 const SHORT_MAX = 59; // minutes: under an hour is a short, as in your sheet. Such movies are offered a move to Shorts
-const shortsState = { year: null, scope: (() => { try { return localStorage.getItem("shorts-scope") || "all"; } catch { return "all"; } })(), edit: null, results: null };
+const shortsState = { logOpen: (() => { try { return localStorage.getItem("shorts-log-open") === "1"; } catch { return false; } })(), year: null, scope: (() => { try { return localStorage.getItem("shorts-scope") || "all"; } catch { return "all"; } })(), edit: null, results: null };
 // Country names as in your sheet: USA and UK, the rest in full
 const shortCountry = (code) => ({ US: "USA", GB: "UK" })[code] || countryName(code);
 const shortIsGff = (s) => /gff/i.test(s.note || "");
@@ -2919,10 +2932,10 @@ function renderShorts() {
       <div class="tile"><div class="v">${rated.length ? (rated.reduce((t, s) => t + s.rating, 0) / rated.length).toFixed(1) + " ★" : "–"}</div><div class="l">average rating</div></div>
     </div>
     ${sel ? "" : `<section class="card stat"><h3>Per year</h3><div class="scroll-x"><table class="yt"><thead><tr><th>Year</th><th>Shorts</th><th>Time</th><th>At GFF</th></tr></thead><tbody>${perYear}</tbody></table></div></section>`}
-    <section class="card stat"><h3>Log ${sel || "· all years"}</h3>
+    <details class="card stat logfold" id="shortLog" ${shortsState.logOpen ? "open" : ""}><summary><h3>Log ${sel || "· all years"} <span class="muted small">${log.length}</span></h3></summary>
       ${log.length ? `<div class="scroll-x"><table class="yt gfflist shortlog"><thead><tr><th>Date</th><th>Short</th><th>Length</th><th>Where</th><th>Rating</th></tr></thead><tbody>
         ${log.map((s) => `<tr data-action="shortEdit" data-sid="${esc(s._id)}"><td>${fmtDate(s.date)}</td><td>${esc(s.title)} <span class="muted small">${esc([s.year, s.country].filter(Boolean).join(" · "))}${s.note ? ` · ${esc(s.note)}` : ""}</span></td><td>${s.runtime ? s.runtime + " min" : ""}</td><td>${esc((s.where || "").replace(/^bio,?\s*/i, ""))}</td><td><span class="stars">${starText(s.rating)}</span></td></tr>`).join("")}
-      </tbody></table></div>` : `<p class="muted small">No shorts logged yet.</p>`}</section>
+      </tbody></table></div>` : `<p class="muted small">No shorts logged yet.</p>`}</details>
     <section class="card stat"><h3>Top lists ${sel || "· all years"}</h3><div class="tops">${top("Countries", count((s) => s.country))}${top("Places", count((s) => s.where))}</div></section>`;
 }
 
@@ -2956,6 +2969,12 @@ async function putShort(s, replaceId, altTitles = []) {
   return id;
 }
 
+// The log folds open and shut; the app remembers which on this device
+document.addEventListener("toggle", (e) => {
+  if (e.target.id !== "shortLog") return;
+  shortsState.logOpen = e.target.open;
+  try { localStorage.setItem("shorts-log-open", e.target.open ? "1" : "0"); } catch {}
+}, true);
 document.addEventListener("change", (e) => {
   if (e.target.id === "shWhere") { const n = $("#shWhereNew"); n.hidden = e.target.value !== "__new"; if (!n.hidden) n.focus(); }
 });

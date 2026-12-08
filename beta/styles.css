@@ -485,3 +485,9 @@ table.shortlog tr { cursor: pointer; }
 .fix-list { list-style: none; padding: 0; margin: 8px 0; max-height: 60vh; overflow: auto; }
 .fix-list li { padding: 8px 0; border-bottom: 1px solid var(--line); }
 .fix-list label { display: flex; gap: 10px; align-items: flex-start; }
+details.logfold > summary { list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between; }
+details.logfold > summary::-webkit-details-marker { display: none; }
+details.logfold > summary h3 { margin: 0; }
+details.logfold > summary::after { content: "›"; font-size: 22px; line-height: 1; color: var(--muted); transform: rotate(90deg); transition: transform .15s; }
+details.logfold[open] > summary::after { transform: rotate(-90deg); }
+details.logfold[open] > summary { margin-bottom: 10px; }
