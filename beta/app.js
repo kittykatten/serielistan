@@ -82,7 +82,7 @@ if (!configured) {
 }
 
 // Keep in step with VERSION in sw.js. Shown in the menu so you can check you have the latest.
-const APP_VERSION = "v1.4 beta (v65)";
+const APP_VERSION = "v1.4 beta (v66)";
 
 // Look for a new version on every start and when the app comes back to the foreground.
 // When a new service worker takes over, reload once so the new files are used.
@@ -2539,15 +2539,24 @@ function goalsHtml(year) {
       : `${-diff} behind pace · ${((g.total - n) / Math.max(weeksLeft, 1)).toFixed(1)} a week to make it`;
   }
   const pct = Math.min(100, Math.round((n / g.total) * 100));
+  const open = goalOpen.key;
   const subs = SUBGOALS.filter(([k]) => g[k] > 0).map(([k, label, test]) => {
     const c = vs.filter((v) => test(v.m)).length, done = c >= g[k];
-    return `<span class="goal-chip ${done ? "done" : ""}">${done ? "✓ " : ""}${label} <b>${Math.min(c, g[k])}/${g[k]}</b></span>`;
+    return `<button class="goal-chip ${done ? "done" : ""} ${open === k ? "open" : ""}" data-action="goalOpen" data-k="${k}">${done ? "✓ " : ""}${label} <b>${Math.min(c, g[k])}/${g[k]}</b></button>`;
   }).join("");
-  return `<div class="goal-main"><b>${n}</b> of ${g.total} movies <span class="muted small">· not counting GFF</span></div>
+  // Tap a goal to see the movies that count for it
+  let listed = "";
+  if (open) {
+    const test = open === "total" ? () => true : SUBGOALS.find(([k]) => k === open)?.[2];
+    const hits = test ? vs.filter((v) => test(v.m)).sort((a, b) => b.at - a.at) : [];
+    listed = `<ol class="best goal-list">${hits.length ? hits.map((v) => `<li data-action="open" data-kind="movie" data-id="${v.m.tmdbId}"><span>${esc(v.m.title)} <span class="muted">${esc(yearShown(v.m))}</span></span><span class="muted small">${fmtDate(v.at)}</span></li>`).join("") : `<li class="muted small">None yet this year.</li>`}</ol>`;
+  }
+  return `<button class="goal-main ${open === "total" ? "open" : ""}" data-action="goalOpen" data-k="total"><b>${n}</b> of ${g.total} movies <span class="muted small">· not counting GFF</span></button>
     <div class="bar big"><span style="width:${pct}%"></span></div>
     <p class="small">${pace}</p>
-    ${subs ? `<div class="goal-chips">${subs}</div>` : ""}`;
+    ${subs ? `<div class="goal-chips">${subs}</div>` : ""}${listed}`;
 }
+const goalOpen = { key: null };
 function goalsForm() {
   const g = myGoals();
   const row = (k, label) => `<label class="goal-row"><span>${label}</span><input type="number" min="0" max="999" inputmode="numeric" data-goal="${k}" value="${g[k]}"></label>`;
@@ -2573,7 +2582,8 @@ function renderGff() {
   const days = (list) => new Set(list.map((v) => new Date(v.at).toDateString())).size;
   const perYear = years.map((y) => {
     const yv = all.filter((v) => v.year === y), d = days(yv);
-    return `<tr class="${sel === y ? "sel" : ""}"><td>${y}</td><td>${yv.length}</td><td>${fmtH(hours(yv))}</td><td>${d}</td><td>${d ? (yv.length / d).toFixed(1) : "–"}</td><td>${avgOf(yv)}</td></tr>`;
+    const cin = yv.filter((v) => /^bio\b/i.test(v.m.where || "")).length, dra = yv.filter((v) => /^draken$/i.test((v.m.where || "").trim())).length;
+    return `<tr class="${sel === y ? "sel" : ""}"><td>${y}</td><td>${yv.length}</td><td>${fmtH(hours(yv))}</td><td>${d}</td><td>${d ? (yv.length / d).toFixed(1) : "–"}</td><td class="sep">${cin}</td><td>${dra}</td><td class="sep">${avgOf(yv)}</td></tr>`;
   }).join("");
   const top = (title, rows, fmt = (k) => esc(k)) => `
     <div class="toplist"><h4>${title}</h4>${rows.length ? `<ol>${rows.map(([k, n]) => `<li><span>${fmt(k)}</span><b>${n}</b></li>`).join("")}</ol>` : `<p class="muted small">No data yet</p>`}</div>`;
@@ -2587,12 +2597,11 @@ function renderGff() {
     <div class="tiles">
       <div class="tile"><div class="v">${vs.length}</div><div class="l">movies at GFF</div></div>
       <div class="tile"><div class="v">${fmtH(hours(vs))}</div><div class="l">watched</div></div>
-      <div class="tile"><div class="v">${sel ? days(vs) : years.length}</div><div class="l">${sel ? "festival days" : "festivals"}</div></div>
+      <div class="tile"><div class="v">${days(vs) ? (vs.length / days(vs)).toFixed(1) : "–"}</div><div class="l">movies per festival day</div></div>
       <div class="tile"><div class="v">${avgOf(vs)}</div><div class="l">average rating</div></div>
     </div>
     <section class="card stat"><h3>Per festival</h3>
-      <div class="scroll-x"><table class="yt"><thead><tr><th>Year</th><th>Movies</th><th>Hours</th><th>Days</th><th>Per day</th><th>Rating</th></tr></thead><tbody>${perYear}</tbody></table></div>
-      <p class="muted small">Days = days you saw at least one movie at the festival.</p></section>
+      <div class="scroll-x"><table class="yt"><thead><tr><th>Year</th><th>Movies</th><th>Hours</th><th>Festival days</th><th>Per day</th><th class="sep">Cinemas</th><th>Draken</th><th class="sep">Rating</th></tr></thead><tbody>${perYear}</tbody></table></div></section>
     ${best.length ? `<section class="card stat"><h3>Best rated ${sel || "· all years"}</h3><ol class="best">${best.map((m) => `<li data-action="open" data-kind="movie" data-id="${m.tmdbId}"><span>${esc(m.title)} <span class="muted">${esc(yearShown(m))}</span></span><span class="stars">${starText(m.myRating)}</span></li>`).join("")}</ol></section>` : ""}
     <section class="card stat"><h3>Where the movies came from ${sel || "· all years"}</h3><div class="tops">
       ${top("Countries", topList(vs, (m) => m.country, 8), (k) => esc(countryName(k)))}
@@ -3113,6 +3122,7 @@ document.addEventListener("click", async (e) => {
       return save("movie", "mine", id, { status: "want", seenAt: deleteField(), myRating: deleteField(), views: deleteField(), where: deleteField(), note: deleteField(), review: deleteField() });
     }
     case "gffYear": gffState.year = t.dataset.y ? Number(t.dataset.y) : null; return render();
+    case "goalOpen": goalOpen.key = goalOpen.key === t.dataset.k ? null : t.dataset.k; return render();
     case "goalsEdit": statsState.editGoals = !statsState.editGoals; return render();
     case "goalsSave": {
       const goals = {};
