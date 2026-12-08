@@ -53,6 +53,9 @@ const ICONS = {
   shuffle: '<path d="M3 6h4l10 12h4M3 18h4l3-3.6M14 9.6 17 6h4M18 3l3 3-3 3M18 15l3 3-3 3"/>',
   lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
   close: '<path d="M6 6l12 12M18 6 6 18"/>',
+  ticket: '<path d="M3 8a2 2 0 0 0 2-2h14a2 2 0 0 0 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 0-2 2H5a2 2 0 0 0-2-2v-2a2 2 0 0 0 0-4z"/><path d="M14 6v12" stroke-dasharray="2 2"/>',
+  target: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>',
+  download: '<path d="M12 3v12M7 10l5 5 5-5M4 20h16"/>',
   bulb: '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/>',
 };
 const icon = (name, size = 20, cls = "") => `<svg class="i ${cls}" viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true">${ICONS[name] || ""}</svg>`;
@@ -79,7 +82,7 @@ if (!configured) {
 }
 
 // Keep in step with VERSION in sw.js. Shown in the menu so you can check you have the latest.
-const APP_VERSION = "v1.3.1 beta (v64)";
+const APP_VERSION = "v1.4 beta (v65)";
 
 // Look for a new version on every start and when the app comes back to the foreground.
 // When a new service worker takes over, reload once so the new files are used.
@@ -885,9 +888,9 @@ function advance(kind, scope, id) {
 // Navigation: a side menu on wide screens, a bar at the bottom on phones. Same items, same icons.
 const TABS = {
   tv: [["watchlist", "list", "Watchlist"], ["watching", "play", "Watching"], ["watched", "check", "Watched"]],
-  movie: [["watchlist", "list", "Watchlist"], ["watched", "check", "Watched"], ["stats", "chart", "Stats"]],
+  movie: [["watchlist", "list", "Watchlist"], ["watched", "check", "Watched"], ["stats", "chart", "Stats"], ["gff", "ticket", "GFF"]],
 };
-const TAB_NAMES = { watchlist: "Watchlist", watching: "Watching", watched: "Watched", stats: "Stats" };
+const TAB_NAMES = { watchlist: "Watchlist", watching: "Watching", watched: "Watched", stats: "Stats", gff: "GFF" };
 const KIND_NAMES = { tv: "Series", movie: "Movies" };
 function renderShell() {
   $("#app").innerHTML = `
@@ -955,6 +958,7 @@ function moreSheetHtml() {
     <div class="more-sheet"><div class="handle"></div>
       <button class="nav" data-action="nav" data-kind="tv" data-tab="watching">${icon("play")}<span>Series I'm watching</span></button>
       <button class="nav" data-action="nav" data-kind="movie" data-tab="stats">${icon("chart")}<span>Movie stats</span></button>
+      <button class="nav" data-action="nav" data-kind="movie" data-tab="gff">${icon("ticket")}<span>GFF stats</span></button>
       <p class="muted small">Signed in as ${esc(myName() || "")}</p>
     </div>`;
 }
@@ -982,7 +986,11 @@ async function inBackground(job) {
 // While a dropdown is open, background updates (for example cast being filled in) wait until it closes.
 // Otherwise the page is drawn again under it and the dropdown snaps shut.
 let heldRender = false;
-const dropdownOpen = () => { const a = document.activeElement; return a?.tagName === "SELECT" && !!$("#main")?.contains(a); };
+const dropdownOpen = () => {
+  const a = document.activeElement;
+  // also while you type a goal or pick an export date
+  return (a?.tagName === "SELECT" || a?.matches?.("[data-goal], input[type=date]")) && !!$("#main")?.contains(a);
+};
 // The same while a finger or mouse button is down: a button drawn again between press and release
 // never gets the click, so the menu felt dead while things were updated in the background.
 let pressing = false;
@@ -1002,7 +1010,7 @@ function render() {
   }), busy ? 2000 : 0);
 }
 document.addEventListener("focusout", (e) => {
-  if (heldRender && e.target.tagName === "SELECT") { heldRender = false; setTimeout(render); }
+  if (heldRender && (e.target.tagName === "SELECT" || e.target.tagName === "INPUT")) { heldRender = false; setTimeout(render); }
 });
 function renderNow() {
   if (!$("#main")) return;
@@ -1029,6 +1037,7 @@ function renderNow() {
   else if (tab === "watching") renderWatching(kind);
   else if (tab === "watched") renderWatched(kind);
   else if (tab === "stats") renderStats();
+  else if (tab === "gff") renderGff();
   else renderWatchlist(kind);
   if (state.open) renderSheet();
   renderSettings();
@@ -1396,10 +1405,10 @@ function renderHome() {
     <ul class="hlist">${news.slice(0, 8).map(([k, x]) => `<li data-action="open" data-kind="${k}" data-id="${x.tmdbId}"><b>${esc(titleOf(x))}</b> <span class="muted">on ${esc(x.newOn.names.join(", "))}</span></li>`).join("")}</ul>
   </section>`);
 
-  // Your goals (coming later): a place kept for them
-  sections.push(`<section class="hsec goals">
-    <h2>${icon("check", 18)} Your goals for ${new Date().getFullYear() + (new Date().getMonth() >= 10 ? 1 : 0)}</h2>
-    <p class="muted small">Your goals will show here: how many movies you want to see, and what kinds. Coming in a later version.</p>
+  // Your movie goals for this year
+  sections.push(`<section class="hsec goals-box">
+    <h2>${icon("target", 18)} Your goals for ${new Date().getFullYear()} <button class="btn link small" data-action="nav" data-kind="movie" data-tab="stats">Stats</button></h2>
+    ${goalsHtml(new Date().getFullYear())}
   </section>`);
 
   main.innerHTML = `
@@ -2387,6 +2396,7 @@ function viewings() {
 }
 const hours = (vs) => vs.reduce((s, v) => s + (v.m.runtime || 0), 0) / 60;
 const fmtH = (h) => `${Math.round(h)} h`;
+const fmtHm = (h) => (h < 10 ? `${h.toFixed(1)} h` : fmtH(h)); // per month: small numbers keep a decimal
 function topList(vs, keyFn, n = 5) {
   const c = new Map();
   for (const v of vs) for (const k of [].concat(keyFn(v.m) || [])) if (k) c.set(k, (c.get(k) || 0) + 1);
@@ -2402,6 +2412,7 @@ function renderStats() {
   const years = [...new Set(all.map((v) => v.year).filter(Boolean))].sort((a, b) => b - a);
   const sel = statsState.year;
   const vs = sel ? all.filter((v) => v.year === sel) : all;
+  const goalYear = sel || now.getFullYear();
   const missingDetails = list("movie", "mine").filter((m) => m.status === "seen" && !m.runtime).length;
 
   // 1. Tiles
@@ -2427,7 +2438,9 @@ function renderStats() {
     const yv = all.filter((v) => v.year === y);
     const months = y === now.getFullYear() ? now.getMonth() + 1 : 12;
     const ng = yv.filter((v) => !v.gff);
-    return `<tr class="${sel === y ? "sel" : ""}"><td>${y}</td><td>${yv.length}</td><td>${fmtH(hours(yv))}</td><td>${(yv.length / months).toFixed(1)}</td><td>${ng.length}</td><td>${fmtH(hours(ng))}</td></tr>`;
+    const pm = (n) => (n / months).toFixed(1);
+    return `<tr class="${sel === y ? "sel" : ""}"><td>${y}</td><td>${yv.length}</td><td class="pm">${pm(yv.length)}</td><td>${fmtH(hours(yv))}</td><td class="pm">${fmtHm(hours(yv) / months)}</td>
+      <td class="sep">${ng.length}</td><td class="pm">${pm(ng.length)}</td><td>${fmtH(hours(ng))}</td><td class="pm">${fmtHm(hours(ng) / months)}</td></tr>`;
   }).join("");
 
   // 4. Month by month
@@ -2482,15 +2495,193 @@ function renderStats() {
     </div>
     ${missingDetails > 50 ? `<div class="notice small">Hours, countries, genres and directors are missing for ${missingDetails} movies. Import the details file from Claude under <a href="#" data-action="menu">Settings → Import movies</a>.</div>` : ""}
     ${tiles}
-    <section class="card stat"><h3>Goals</h3><p class="muted small">Goals for 2027 (how many movies, and what kinds) are coming here.</p></section>
+    <section class="card stat"><h3>Goals ${goalYear} <button class="btn link small" data-action="goalsEdit">${statsState.editGoals ? "Done" : "Edit goals"}</button></h3>
+      ${statsState.editGoals ? goalsForm() : goalsHtml(goalYear)}</section>
     <section class="card stat"><h3>Per year</h3>
-      <table class="yt"><thead><tr><th>Year</th><th>Movies</th><th>Hours</th><th>/month</th><th>Excl. GFF</th><th>Hours</th></tr></thead><tbody>${perYear}</tbody></table>
-      <p class="muted small">Counted from 2020, when your sheet starts. Every viewing counts, also rewatches.</p>
+      <div class="scroll-x"><table class="yt"><thead>
+        <tr><th></th><th colspan="4">All movies</th><th colspan="4" class="sep">Excluding GFF</th></tr>
+        <tr><th>Year</th><th>Movies</th><th>per month</th><th>Hours</th><th>per month</th><th class="sep">Movies</th><th>per month</th><th>Hours</th><th>per month</th></tr></thead><tbody>${perYear}</tbody></table></div>
+      <p class="muted small">Counted from 2020, when your sheet starts. Every viewing counts, also rewatches. "Per month" uses the months so far this year.</p>
     </section>
     <section class="card stat"><h3>Month by month</h3>${grid}</section>
     <section class="card stat"><h3>Top lists ${sel ? sel : "· all years"}</h3>${tops}</section>
     <section class="card stat"><h3>Where you watch</h3>${where}</section>
-    <section class="card stat"><h3>Ratings</h3>${ratings}</section>`;
+    <section class="card stat"><h3>Ratings</h3>${ratings}</section>
+    ${exportsHtml()}`;
+}
+
+// ---------- Goals (personal, per year) ----------
+// GFF viewings never count towards a goal. A movie can count towards several sub-goals.
+const GOAL_DEFAULTS = { total: 50, animation: 1, documentary: 1, nonEnglish: 5, cinema: 2, pre1983: 1 };
+const SUBGOALS = [
+  ["animation", "Animated", (m) => (m.genres || []).includes("Animation")],
+  ["documentary", "Documentary", (m) => (m.genres || []).includes("Documentary")],
+  ["nonEnglish", "Not in English", (m) => !!m.originalLanguage && m.originalLanguage !== "en"],
+  ["cinema", "At the cinema", (m) => /^bio\b/i.test(m.where || "")],
+  ["pre1983", "Released before 1983", (m) => { const y = yearNum(m); return !!y && y < 1983; }],
+];
+const myGoals = () => ({ ...GOAL_DEFAULTS, ...(state.users[state.user.uid]?.goals || {}) });
+function goalsHtml(year) {
+  const g = myGoals();
+  const vs = viewings().filter((v) => v.year === year && !v.gff);
+  const n = vs.length;
+  const now = new Date();
+  const start = new Date(year, 0, 1), end = new Date(year + 1, 0, 1);
+  const part = Math.min(1, Math.max(0, (now - start) / (end - start)));
+  const expected = g.total * part;
+  const diff = Math.round(n - expected);
+  const weeksLeft = Math.max(0, (end - now) / (7 * DAY));
+  let pace = "";
+  if (n >= g.total) pace = `<b class="good">Done!</b>`;
+  else if (part >= 1) pace = `${g.total - n} short`;
+  else if (part > 0) {
+    pace = diff >= 0 ? `<span class="good">${diff ? `${diff} ahead of pace` : "On pace"}</span>`
+      : `${-diff} behind pace · ${((g.total - n) / Math.max(weeksLeft, 1)).toFixed(1)} a week to make it`;
+  }
+  const pct = Math.min(100, Math.round((n / g.total) * 100));
+  const subs = SUBGOALS.filter(([k]) => g[k] > 0).map(([k, label, test]) => {
+    const c = vs.filter((v) => test(v.m)).length, done = c >= g[k];
+    return `<span class="goal-chip ${done ? "done" : ""}">${done ? "✓ " : ""}${label} <b>${Math.min(c, g[k])}/${g[k]}</b></span>`;
+  }).join("");
+  return `<div class="goal-main"><b>${n}</b> of ${g.total} movies <span class="muted small">· not counting GFF</span></div>
+    <div class="bar big"><span style="width:${pct}%"></span></div>
+    <p class="small">${pace}</p>
+    ${subs ? `<div class="goal-chips">${subs}</div>` : ""}`;
+}
+function goalsForm() {
+  const g = myGoals();
+  const row = (k, label) => `<label class="goal-row"><span>${label}</span><input type="number" min="0" max="999" inputmode="numeric" data-goal="${k}" value="${g[k]}"></label>`;
+  return `<p class="muted small">Your own goals. GFF viewings never count. Set 0 to hide a goal.</p>
+    ${row("total", "Movies in a year")}
+    ${SUBGOALS.map(([k, label]) => row(k, label)).join("")}
+    <button class="btn small" data-action="goalsSave">Save goals</button>`;
+}
+
+// ---------- GFF statistics ----------
+// A GFF viewing is one with a GFF note for that year (for example GFF2026#21).
+const gffNo = (m) => { const r = /gff\s*\d{4}\s*#\s*(\d+)/i.exec(m.note || ""); return r ? Number(r[1]) : null; };
+const gffState = { year: null };
+function renderGff() {
+  const main = $("#main");
+  main.dataset.view = "gff";
+  const all = viewings().filter((v) => v.gff);
+  const years = [...new Set(all.map((v) => v.year))].sort((a, b) => b - a);
+  if (!years.length) { main.innerHTML = `${pageH1("Movies · GFF")}<p class="empty">No GFF viewings yet. A viewing counts as GFF when its Note says so, for example GFF2027#1.</p>`; return; }
+  const sel = gffState.year && years.includes(gffState.year) ? gffState.year : null;
+  const vs = sel ? all.filter((v) => v.year === sel) : all;
+  const avgOf = (list) => { const r = list.filter((v) => v.m.myRating); return r.length ? (r.reduce((s, v) => s + v.m.myRating, 0) / r.length).toFixed(1) + " ★" : "–"; };
+  const days = (list) => new Set(list.map((v) => new Date(v.at).toDateString())).size;
+  const perYear = years.map((y) => {
+    const yv = all.filter((v) => v.year === y), d = days(yv);
+    return `<tr class="${sel === y ? "sel" : ""}"><td>${y}</td><td>${yv.length}</td><td>${fmtH(hours(yv))}</td><td>${d}</td><td>${d ? (yv.length / d).toFixed(1) : "–"}</td><td>${avgOf(yv)}</td></tr>`;
+  }).join("");
+  const top = (title, rows, fmt = (k) => esc(k)) => `
+    <div class="toplist"><h4>${title}</h4>${rows.length ? `<ol>${rows.map(([k, n]) => `<li><span>${fmt(k)}</span><b>${n}</b></li>`).join("")}</ol>` : `<p class="muted small">No data yet</p>`}</div>`;
+  const best = [...new Set(vs.map((v) => v.m))].filter((m) => m.myRating).sort((a, b) => b.myRating - a.myRating || (gffNo(a) || 999) - (gffNo(b) || 999)).slice(0, 10);
+  const lst = sel ? [...vs].sort((a, b) => (gffNo(a.m) || 999) - (gffNo(b.m) || 999) || a.at - b.at) : [];
+  main.innerHTML = `${pageH1("Movies · GFF")}
+    <div class="chips">
+      <button class="chip ${sel ? "" : "on"}" data-action="gffYear" data-y="">All years</button>
+      ${years.map((y) => `<button class="chip ${sel === y ? "on" : ""}" data-action="gffYear" data-y="${y}">${y}</button>`).join("")}
+    </div>
+    <div class="tiles">
+      <div class="tile"><div class="v">${vs.length}</div><div class="l">movies at GFF</div></div>
+      <div class="tile"><div class="v">${fmtH(hours(vs))}</div><div class="l">watched</div></div>
+      <div class="tile"><div class="v">${sel ? days(vs) : years.length}</div><div class="l">${sel ? "festival days" : "festivals"}</div></div>
+      <div class="tile"><div class="v">${avgOf(vs)}</div><div class="l">average rating</div></div>
+    </div>
+    <section class="card stat"><h3>Per festival</h3>
+      <div class="scroll-x"><table class="yt"><thead><tr><th>Year</th><th>Movies</th><th>Hours</th><th>Days</th><th>Per day</th><th>Rating</th></tr></thead><tbody>${perYear}</tbody></table></div>
+      <p class="muted small">Days = days you saw at least one movie at the festival.</p></section>
+    ${best.length ? `<section class="card stat"><h3>Best rated ${sel || "· all years"}</h3><ol class="best">${best.map((m) => `<li data-action="open" data-kind="movie" data-id="${m.tmdbId}"><span>${esc(m.title)} <span class="muted">${esc(yearShown(m))}</span></span><span class="stars">${starText(m.myRating)}</span></li>`).join("")}</ol></section>` : ""}
+    <section class="card stat"><h3>Where the movies came from ${sel || "· all years"}</h3><div class="tops">
+      ${top("Countries", topList(vs, (m) => m.country, 8), (k) => esc(countryName(k)))}
+      ${top("Languages", topList(vs, (m) => m.originalLanguage, 8), (k) => esc(languageName(k)))}
+      ${top("Genres", topList(vs, (m) => m.genres, 8))}
+      ${top("Cinemas", topList(vs, (m) => m.where, 8))}
+    </div></section>
+    ${sel ? `<section class="card stat"><h3>All movies at GFF ${sel}</h3>
+      <table class="yt gfflist"><thead><tr><th>#</th><th>Movie</th><th>Date</th><th>Where</th><th>Rating</th></tr></thead><tbody>
+      ${lst.map((v) => `<tr data-action="open" data-kind="movie" data-id="${v.m.tmdbId}"><td>${gffNo(v.m) ?? ""}</td><td>${esc(v.m.title)}</td><td>${fmtDate(v.at)}</td><td>${esc((v.m.where || "").replace(/^bio,?\s*/i, ""))}</td><td><span class="stars">${starText(v.m.myRating)}</span></td></tr>`).join("")}
+      </tbody></table></section>` : `<p class="muted small">Pick a year to see every movie in GFF-number order.</p>`}`;
+}
+
+// ---------- Exports ----------
+// "New since": viewings dated after the date you choose (by default, the day you last exported that way).
+// "Everything": all viewings. Rating, place, note and comment belong to the movie, so they go on its latest viewing.
+const EXPORT_START = "2026-11-26"; // the day your sheet and Letterboxd were imported
+const lastExport = (k) => state.users[state.user.uid]?.exports?.[k] || EXPORT_START;
+function exportRows(from) {
+  const rows = [];
+  for (const m of list("movie", "mine")) {
+    if (m.status !== "seen") continue;
+    const dates = (m.views?.length ? [...m.views] : m.seenAt ? [new Date(m.seenAt).toLocaleDateString("sv-SE")] : []).sort();
+    dates.forEach((d, i) => {
+      if (from && d <= from) return;
+      rows.push({ m, date: d, rewatch: i > 0, latest: i === dates.length - 1 });
+    });
+  }
+  return rows.sort((a, b) => a.date.localeCompare(b.date) || a.m.title.localeCompare(b.m.title));
+}
+// Your sheet uses IMDb's genre names and short country names
+const IMDB_GENRE = { "Science Fiction": "Sci-Fi", "TV Movie": "", "Music": "Music" };
+const SHEET_COUNTRY = { US: "USA", GB: "UK" };
+const longDate = (d) => { const x = new Date(d + "T12:00:00"); return `${x.getDate()} ${x.toLocaleDateString("en-GB", { month: "long" })} ${x.getFullYear()}`; };
+const hmm = (min) => (min ? `${Math.floor(min / 60)}:${String(min % 60).padStart(2, "0")}` : "");
+function sheetLines(rows) {
+  const clean = (v) => String(v ?? "").replace(/[\t\n\r]+/g, " ").trim();
+  return rows.map(({ m, date, latest }) => {
+    const g = (m.genres || []).map((x) => IMDB_GENRE[x] ?? x).filter(Boolean).slice(0, 3);
+    return [m.title, SHEET_COUNTRY[m.country] || (m.country ? countryName(m.country) : ""), yearShown(m), g[0], g[1], g[2], hmm(m.runtime),
+      latest ? m.where : "", longDate(date), m.myRating ? Math.round(m.myRating * 2) : "", latest ? m.note : ""].map(clean).join("\t");
+  });
+}
+function letterboxdCsv(rows) {
+  const q = (v) => { const t = String(v ?? ""); return /[",\n\r]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
+  const head = "Title,Year,tmdbID,WatchedDate,Rating,Rewatch,Review";
+  return [head, ...rows.map(({ m, date, rewatch, latest }) => {
+    const review = latest ? [m.note, m.review].filter(Boolean).join("\n\n") : "";
+    return [m.title, yearShown(m), m.tmdbId, date, m.myRating || "", rewatch ? "true" : "false", review].map(q).join(",");
+  })].join("\n");
+}
+function saveFile(name, text, type) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob(["\ufeff" + text], { type }));
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+function exportsHtml() {
+  const box = (k, title, text) => {
+    const from = lastExport(k), n = exportRows(from).length;
+    return `<div class="exp"><h4>${title}</h4><p class="muted small">${text}</p>
+      <div class="exp-row"><label class="small">New since <input type="date" id="expFrom-${k}" value="${from}"></label>
+        <button class="btn small" data-action="export" data-k="${k}" data-full="">${icon("download", 16)} New (${n})</button>
+        <button class="btn small" data-action="export" data-k="${k}" data-full="1">Everything</button></div></div>`;
+  };
+  return `<section class="card stat"><h3>Export</h3>
+    ${box("sheet", "To your sheet (Sett)", "Copies the rows so you can paste them under the last row in the tab Sett, and saves them as a file too. Note goes in Kommentar. Rating is stars × 2.")}
+    ${box("lb", "To Letterboxd", "A file for Letterboxd: Settings → Import &amp; Export → Import your data. Dates, ratings and rewatches go to your diary; Note and Comment become the review.")}
+    <p class="muted small">"New" exports viewings dated after the date shown, and then moves the date to today. "Everything" is a full copy and does not move it.</p>
+  </section>`;
+}
+async function doExport(k, full) {
+  const from = full ? null : ($(`#expFrom-${k}`)?.value || lastExport(k));
+  const rows = exportRows(from);
+  if (!rows.length) return toast("Nothing new to export");
+  const stamp = todayISO();
+  if (k === "sheet") {
+    const text = sheetLines(rows).join("\n");
+    let copied = false;
+    try { await navigator.clipboard.writeText(text); copied = true; } catch {}
+    saveFile(`sett-${full ? "all" : "new"}-${stamp}.tsv`, text, "text/tab-separated-values");
+    toast(`${rows.length} rows ${copied ? "copied – paste them in Sett" : "saved as a file"}`);
+  } else {
+    saveFile(`letterboxd-${full ? "all" : "new"}-${stamp}.csv`, letterboxdCsv(rows), "text/csv");
+    toast(`${rows.length} viewings saved for Letterboxd`);
+  }
+  if (!full) await updateDoc(doc(db, "users", state.user.uid), { [`exports.${k}`]: stamp }).catch(() => {});
 }
 
 // Applies a details file from Claude (runtime, genres, country, directors, viewing dates). No searching.
@@ -2921,6 +3112,16 @@ document.addEventListener("click", async (e) => {
       if (!confirm(`Mark ${m.title} as not seen? The date, rating, place, note and comment are removed.`)) return;
       return save("movie", "mine", id, { status: "want", seenAt: deleteField(), myRating: deleteField(), views: deleteField(), where: deleteField(), note: deleteField(), review: deleteField() });
     }
+    case "gffYear": gffState.year = t.dataset.y ? Number(t.dataset.y) : null; return render();
+    case "goalsEdit": statsState.editGoals = !statsState.editGoals; return render();
+    case "goalsSave": {
+      const goals = {};
+      document.querySelectorAll("[data-goal]").forEach((el) => { goals[el.dataset.goal] = Math.max(0, Math.min(999, Number(el.value) || 0)); });
+      if (!goals.total) goals.total = GOAL_DEFAULTS.total;
+      await updateDoc(doc(db, "users", uid), { goals }).catch((err) => toast("Could not save: " + err.message));
+      statsState.editGoals = false; toast("Goals saved"); return render();
+    }
+    case "export": return doExport(t.dataset.k, !!t.dataset.full);
     case "statsYear": statsState.year = t.dataset.y ? Number(t.dataset.y) : null; return render();
     case "importDetails": { const items = imp.details; imp.details = null; return applyDetails(items); }
     case "rate": {
