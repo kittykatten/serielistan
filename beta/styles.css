@@ -468,3 +468,4 @@ body[data-tab="stats"] #gsearchWrap, body[data-tab="stats"] [data-action="search
 .hist.months { height: 140px; margin-top: 22px; }
 .hist.months .hcol.future .hlab { opacity: 0.4; }
 .card.stat h3 .muted.small { font-weight: 400; margin-left: 6px; }
+[data-action="noPlace"] { text-decoration: underline; color: var(--muted); }

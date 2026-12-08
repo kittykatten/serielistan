@@ -82,7 +82,7 @@ if (!configured) {
 }
 
 // Keep in step with VERSION in sw.js. Shown in the menu so you can check you have the latest.
-const APP_VERSION = "v1.4 beta (v74)";
+const APP_VERSION = "v1.4 beta (v75)";
 
 // Look for a new version on every start and when the app comes back to the foreground.
 // When a new service worker takes over, reload once so the new files are used.
@@ -2520,7 +2520,8 @@ function renderStats() {
   const withWhere = vs.filter((v) => v.m.where).length;
   const pc = (n) => `${Math.round((n / withWhere) * 100)} %`;
   const where = `
-    ${withWhere ? `<p class="small">${pc(cinema)} at the cinema · ${pc(streaming)} streaming · ${pc(other)} other <span class="muted">(${withWhere} of ${vs.length} have a place)</span></p>` : ""}
+    ${withWhere ? `<p class="small">${pc(cinema)} at the cinema · ${pc(streaming)} streaming · ${pc(other)} other ${withWhere < vs.length ? `<button class="btn link small" data-action="noPlace">(${withWhere} of ${vs.length} have a place)</button>` : `<span class="muted">(all ${vs.length} have a place)</span>`}</p>` : ""}
+    ${statsState.noPlace && withWhere < vs.length ? `<ol class="best goal-list">${vs.filter((v) => !v.m.where).sort((a, b) => b.at - a.at).map((v) => `<li data-action="open" data-kind="movie" data-id="${v.m.tmdbId}"><span>${esc(v.m.title)} <span class="muted">${esc(yearShown(v.m))}</span></span><span class="muted small">${fmtDate(v.at)}</span></li>`).join("")}</ol>` : ""}
     <div class="tops three">${top(`Cinemas · ${cinema}`, cinemaRows)}${top(`My streaming · ${streaming}`, streamRows)}${top(`Other · ${other}`, otherRows)}</div>`;
 
   // 7. Ratings
@@ -3194,6 +3195,7 @@ document.addEventListener("click", async (e) => {
       for (const pair of (t.dataset.ids || "").split(",").filter(Boolean)) { const [sid, key] = pair.split(":"); patch[`epsHidden.${sid}`] = key || true; }
       return updateDoc(doc(db, "users", uid), patch).catch((err) => toast("Could not save: " + err.message));
     }
+    case "noPlace": statsState.noPlace = !statsState.noPlace; return render();
     case "goalOpen": goalOpen.key = goalOpen.key === t.dataset.k ? null : t.dataset.k; return render();
     case "goalsEdit": statsState.editGoals = !statsState.editGoals; return render();
     case "goalsSave": {
