@@ -83,7 +83,7 @@ if (!configured) {
 }
 
 // Keep in step with VERSION in sw.js. Shown in the menu so you can check you have the latest.
-const APP_VERSION = "v1.4 beta (v78)";
+const APP_VERSION = "v1.4 beta (v79)";
 
 // Look for a new version on every start and when the app comes back to the foreground.
 // When a new service worker takes over, reload once so the new files are used.
@@ -718,6 +718,28 @@ function afterLoad() {
 }
 
 // One-time moves when the app changes how data is stored.
+const movingIds = new Set();
+// Runs when both your movies and your shorts have loaded
+function moveShortMovies() {
+  if (!state.shortsLoaded || state.shortsErr || !state.loaded.movie.mine) return;
+  // Shorts that were among your movies: their rating and comment go to the short with the right title
+  const TO_SHORTS = { 1012035: ["Jordbundna", 785591], 1449769: ["Nattpass", 926124] }; // Earthbound, Night Shift
+  for (const [mid, [title, tid]] of Object.entries(TO_SHORTS)) {
+    const m = get("movie", "mine", mid);
+    if (!m || movingIds.has(mid)) continue;
+    movingIds.add(mid);
+    (async () => {
+      const same = state.shorts.filter((x) => (x.title || "").toLowerCase() === title.toLowerCase()).sort((a, b) => (a.date || "").localeCompare(b.date || ""));
+      const day = lastView(m) || same[0]?.date || todayISO();
+      const near = [...same].sort((a, b) => Math.abs(new Date(a.date) - new Date(day)) - Math.abs(new Date(b.date) - new Date(day)))[0];
+      for (const x of same) if (!x.tmdbId) await updateDoc(shortsRef(x._id), { tmdbId: tid });
+      const extra = { ...(m.myRating ? { rating: m.myRating } : {}), ...(m.review ? { comment: m.review } : {}) };
+      if (near) { const fill = Object.fromEntries(Object.entries(extra).filter(([k]) => near[k] == null)); if (Object.keys(fill).length) await updateDoc(shortsRef(near._id), fill); }
+      else await putShort({ title, date: day, runtime: m.runtime || null, country: "Sweden", where: m.where || null, note: m.note || null, tmdbId: tid, ...extra });
+      await deleteDoc(ref("movie", "mine", mid));
+    })().catch((err) => { movingIds.delete(mid); console.warn("Move to shorts failed", err); });
+  }
+}
 async function migrate() {
   const uid = state.user.uid;
   const me = state.users[uid] || {};
@@ -751,9 +773,24 @@ async function migrate() {
     const hit = /^\s*(GFF\s?\d{4}\s?#\s?\d+)\s*/i.exec(m.review || "");
     if (!hit) continue;
     const tag = hit[1].replace(/\s/g, "").toUpperCase(), note = (m.note || "").replace(/\s/g, "").toUpperCase();
-    if (note && note !== tag) continue;
+    // When Note already has a festival number, Note is right (you confirmed Amrum and September Says)
     const rest = m.review.slice(hit[0].length).trim();
-    updateDoc(ref("movie", "mine", m.tmdbId), { note: m.note || tag, review: rest || deleteField() }).catch(() => {});
+    updateDoc(ref("movie", "mine", m.tmdbId), { note: note ? m.note : tag, review: rest || deleteField() }).catch(() => {});
+  }
+  moveShortMovies();
+  // Dr. Horrible's Sing-Along Blog is a series on TMDB, not a movie
+  const SERIES_NOT_MOVIES = { 337374: 5739 };
+  for (const [mid, tvId] of Object.entries(SERIES_NOT_MOVIES)) {
+    const m = get("movie", "mine", mid);
+    if (!m || movingIds.has(mid)) continue;
+    movingIds.add(mid);
+    (async () => {
+      if (!get("tv", "mine", tvId)) {
+        const d = await K.tv.fetch(String(tvId));
+        await setDoc(ref("tv", "mine", tvId), { ...baseData(d), status: "want", addedAt: m.addedAt || Date.now(), progress: { s: 0, e: 0 }, updatedAt: Date.now(), ...(m.tags ? { tags: m.tags } : {}) });
+      }
+      await deleteDoc(ref("movie", "mine", mid));
+    })().catch((err) => console.warn("Move to series failed", err));
   }
   // Corrections you confirmed: viewing dates
   const VIEW_FIXES = { 680813: ["2021-02-06", "2022-02-06"] }; // Flee, seen twice
@@ -2788,6 +2825,7 @@ function listenShorts() {
   unsubs.push(onSnapshot(collection(db, "users", state.user.uid, "shorts"), (snap) => {
     state.shorts = snap.docs.map((d) => ({ ...d.data(), _id: d.id }));
     state.shortsLoaded = true; state.shortsErr = null;
+    if (startedBackgroundWork) moveShortMovies();
     if (state.tab.movie === "shorts" || settingsOpen) renderSoon();
   }, (err) => { state.shortsErr = err; state.shortsLoaded = true; render(); }));
 }
