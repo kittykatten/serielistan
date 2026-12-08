@@ -82,7 +82,7 @@ if (!configured) {
 }
 
 // Keep in step with VERSION in sw.js. Shown in the menu so you can check you have the latest.
-const APP_VERSION = "v1.4 beta (v67)";
+const APP_VERSION = "v1.4 beta (v68)";
 
 // Look for a new version on every start and when the app comes back to the foreground.
 // When a new service worker takes over, reload once so the new files are used.
@@ -2397,8 +2397,9 @@ function viewings() {
   return out;
 }
 const hours = (vs) => vs.reduce((s, v) => s + (v.m.runtime || 0), 0) / 60;
-const fmtH = (h) => `${Math.round(h)} h`;
-const fmtHm = (h) => (h < 10 ? `${h.toFixed(1)} h` : fmtH(h)); // per month: small numbers keep a decimal
+// Hours and minutes everywhere in the statistics: "79 h 12 min"
+const fmtH = (h) => fmtDuration(Math.round(h * 60)) || "0 min";
+const fmtHm = fmtH;
 function topList(vs, keyFn, n = 5) {
   const c = new Map();
   for (const v of vs) for (const k of [].concat(keyFn(v.m) || [])) if (k) c.set(k, (c.get(k) || 0) + 1);

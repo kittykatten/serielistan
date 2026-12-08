@@ -460,3 +460,4 @@ button.goal-chip { cursor: pointer; border: 1px solid transparent; }
 .goal-chip.open, button.goal-main.open b { border-color: var(--accent2); }
 button.goal-main.open { text-decoration: underline; text-decoration-color: var(--accent2); text-underline-offset: 6px; }
 .goal-list { margin-top: 10px; }
+table.yt td { white-space: nowrap; }

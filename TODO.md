@@ -1,10 +1,10 @@
 # Att göra längre fram
 
 ## Nästa version
-Allt nedan finns i v1.4 beta (v67), väntar på test och släpp:
+Allt nedan finns i v1.4 beta (v68), väntar på test och släpp:
 - Where did you watch it? som rullgardin med New place… (sparas direkt)
 - Mål: 50 filmer utan GFF + delmål (1 animerad, 1 dokumentär, 5 ej engelska, 2 på bio, 1 före 1983). Startsidan och Stats. Går att ändra under Stats → Edit goals.
-- Stats Per year: filmer och timmar per månad, med och utan GFF
+- Stats Per year: filmer och timmar per månad, med och utan GFF. All tid i statistiken som timmar och minuter.
 - GFF-sida under Movies (mobil: More → GFF stats), med filmer per dag och In cinemas / At Draken
 - Klickbara mål som visar vilka filmer som räknas
 - Export under Settings (bredvid Import): till Sett (Note i Kommentar, betyg × 2, kopieras + fil) och till Letterboxd (CSV, recension = Note + Comment). New since datum (delta) eller Everything (full).
