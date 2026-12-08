@@ -82,7 +82,7 @@ if (!configured) {
 }
 
 // Keep in step with VERSION in sw.js. Shown in the menu so you can check you have the latest.
-const APP_VERSION = "v1.4 beta (v68)";
+const APP_VERSION = "v1.4 beta (v69)";
 
 // Look for a new version on every start and when the app comes back to the foreground.
 // When a new service worker takes over, reload once so the new files are used.
@@ -396,7 +396,7 @@ const languageName = (() => {
 })();
 // The year to show: the one from your Letterboxd export if there is one, else the first time it was shown.
 const yearShown = (x) => x.lbYear || x.year || "";
-const PERSONAL_FIELDS = ["status", "addedAt", "seenAt", "myRating", "review", "lbYear", "suggested", "importKey", "tags", "where", "note", "progress", "updatedAt"];
+const PERSONAL_FIELDS = ["status", "addedAt", "seenAt", "myRating", "review", "lbYear", "suggested", "importKey", "tags", "where", "note", "progress", "updatedAt", "exported", "newOn"];
 const SHARED_FIELDS = ["interest", "suggestedBy", "suggestedAt", "addedBy", "addedFor"];
 // Only the TMDB data of an item, without anyone's personal or shared fields.
 const baseData = (x) => Object.fromEntries(Object.entries(x).filter(([k]) => !PERSONAL_FIELDS.includes(k) && !SHARED_FIELDS.includes(k)));
@@ -818,7 +818,8 @@ async function checkNewOnServices() {
   if (news.length) toast(`${news.length} ${news.length === 1 ? "thing" : "things"} from your watchlist ${news.length === 1 ? "is" : "are"} now on your services`);
 }
 // Only things you gave two thumbs (Yes please). Maybe and No thanks are not worth an alert.
-const newOnServices = () => KINDS.flatMap((kind) => list(kind, "mine").filter((x) => x.status === "want" && x.newOn && myInterest(x) === 2).map((x) => [kind, x]));
+// Shown for 7 days, until you open it, or until you tap Dismiss
+const newOnServices = () => KINDS.flatMap((kind) => list(kind, "mine").filter((x) => x.status === "want" && x.newOn && myInterest(x) === 2 && Date.now() - (x.newOn.at || 0) < 7 * DAY).map((x) => [kind, x]));
 function newsBanner(kind) {
   const news = newOnServices().filter(([k]) => k === kind);
   if (!news.length) return "";
@@ -1401,7 +1402,7 @@ function renderHome() {
   // New on your services
   const news = newOnServices();
   if (news.length) sections.push(`<section class="hsec">
-    <h2>${icon("bulb", 18)} New on your services</h2>
+    <h2>${icon("bulb", 18)} New on your services <button class="btn link small" data-action="dismissNews" data-kind="all">Dismiss</button></h2>
     <ul class="hlist">${news.slice(0, 8).map(([k, x]) => `<li data-action="open" data-kind="${k}" data-id="${x.tmdbId}"><b>${esc(titleOf(x))}</b> <span class="muted">on ${esc(x.newOn.names.join(", "))}</span></li>`).join("")}</ul>
   </section>`);
 
@@ -1650,6 +1651,8 @@ function openSheet(kind, id) {
   id = String(id);
   state.open = { kind, id };
   state.preview = null;
+  const mineNew = get(kind, "mine", id);
+  if (mineNew?.newOn) updateDoc(ref(kind, "mine", id), { newOn: deleteField() }).catch(() => {}); // seen it: no longer new
   const o = kind === "tv" && get(kind, "ours", id);
   if (o && isNew(o)) updateDoc(ref(kind, "ours", id), clearNew("ours", o)).catch(() => {});
   const x = get(kind, activeScope(kind, id) || "mine", id);
@@ -2397,9 +2400,11 @@ function viewings() {
   return out;
 }
 const hours = (vs) => vs.reduce((s, v) => s + (v.m.runtime || 0), 0) / 60;
-// Hours and minutes everywhere in the statistics: "79 h 12 min"
-const fmtH = (h) => fmtDuration(Math.round(h * 60)) || "0 min";
-const fmtHm = fmtH;
+// Tables: whole hours, rounded to the nearest hour (79.5 h -> 80 h). Per month under 10 h keeps one decimal.
+// The big numbers at the top show hours and minutes: "1018 h 47 min".
+const fmtH = (h) => `${Math.round(h)} h`;
+const fmtHm = (h) => (h < 10 ? `${h.toFixed(1)} h` : fmtH(h));
+const fmtHMin = (h) => fmtDuration(Math.round(h * 60)) || "0 min";
 function topList(vs, keyFn, n = 5) {
   const c = new Map();
   for (const v of vs) for (const k of [].concat(keyFn(v.m) || [])) if (k) c.set(k, (c.get(k) || 0) + 1);
@@ -2431,7 +2436,7 @@ function renderStats() {
   const tiles = `
     <div class="tiles">
       <div class="tile"><div class="v">${vs.length}</div><div class="l">movies${sel ? "" : " in total"}</div></div>
-      <div class="tile"><div class="v">${fmtH(hours(vs))}</div><div class="l">watched</div></div>
+      <div class="tile"><div class="v">${fmtHMin(hours(vs))}</div><div class="l">watched</div></div>
       <div class="tile"><div class="v">${avg ? avg.toFixed(1) + " ★" : "–"}</div><div class="l">average rating</div></div>
       ${compare || `<div class="tile"><div class="v">${vs.filter((v) => !v.gff).length}</div><div class="l">outside GFF</div></div>`}
     </div>`;
@@ -2598,7 +2603,7 @@ function renderGff() {
     </div>
     <div class="tiles">
       <div class="tile"><div class="v">${vs.length}</div><div class="l">movies at GFF</div></div>
-      <div class="tile"><div class="v">${fmtH(hours(vs))}</div><div class="l">watched</div></div>
+      <div class="tile"><div class="v">${fmtHMin(hours(vs))}</div><div class="l">watched</div></div>
       <div class="tile"><div class="v">${days(vs) ? (vs.length / days(vs)).toFixed(1) : "–"}</div><div class="l">movies per festival day</div></div>
       <div class="tile"><div class="v">${avgOf(vs)}</div><div class="l">average rating</div></div>
     </div>
@@ -2622,13 +2627,16 @@ function renderGff() {
 // "Everything": all viewings. Rating, place, note and comment belong to the movie, so they go on its latest viewing.
 const EXPORT_START = "2026-11-26"; // the day your sheet and Letterboxd were imported
 const lastExport = (k) => state.users[state.user.uid]?.exports?.[k] || EXPORT_START;
-function exportRows(from) {
+// Each exported viewing is remembered on the movie (exported.sheet / exported.lb), so "New" never repeats
+// a viewing and never misses one logged later the same day. Viewings before the date are left out.
+function exportRows(from, k) {
   const rows = [];
   for (const m of list("movie", "mine")) {
     if (m.status !== "seen") continue;
     const dates = (m.views?.length ? [...m.views] : m.seenAt ? [new Date(m.seenAt).toLocaleDateString("sv-SE")] : []).sort();
+    const done = new Set(k ? m.exported?.[k] || [] : []);
     dates.forEach((d, i) => {
-      if (from && d <= from) return;
+      if (from && (d < from || done.has(d))) return;
       rows.push({ m, date: d, rewatch: i > 0, latest: i === dates.length - 1 });
     });
   }
@@ -2665,16 +2673,16 @@ function saveFile(name, text, type) {
 }
 function exportsHtml() {
   const box = (k, title, text) => {
-    const from = lastExport(k), n = exportRows(from).length;
+    const from = lastExport(k), n = exportRows(from, k).length;
     return `<div class="exp"><h4>${title}</h4><p class="muted small">${text}</p>
-      <div class="exp-row"><label class="small">New since <input type="date" id="expFrom-${k}" value="${from}"></label>
+      <div class="exp-row"><label class="small">From <input type="date" id="expFrom-${k}" value="${from}"></label>
         <button class="btn small" data-action="export" data-k="${k}" data-full="">${icon("download", 16)} New (${n})</button>
         <button class="btn small" data-action="export" data-k="${k}" data-full="1">Everything</button></div></div>`;
   };
   return `<h3>Export movies</h3>
     ${box("sheet", "To your sheet (Sett)", "Copies the rows so you can paste them under the last row in the tab Sett, and saves them as a file too. Note goes in Kommentar. Rating is stars × 2.")}
     ${box("lb", "To Letterboxd", "A file for Letterboxd: Settings → Import &amp; Export → Import your data. Dates, ratings and rewatches go to your diary; Note and Comment become the review.")}
-    <p class="muted small">"New" exports viewings dated after the date shown, and then moves the date to today. "Everything" is a full copy and does not move it.</p>`;
+    <p class="muted small">"New" exports viewings from the date shown that have not been exported that way before (the number in brackets), and moves the date to the latest one exported. "Everything" is a full copy, for backup, and changes nothing.</p>`;
 }
 // Export sits in Settings, next to Import. Drawn when Settings opens and after an export.
 function renderExport() { const el = $("#exportBox"); if (el && state.user) el.innerHTML = exportsHtml(); }
@@ -2682,11 +2690,11 @@ document.addEventListener("change", (e) => {
   const k = e.target.id?.startsWith("expFrom-") && e.target.id.slice(8);
   if (!k) return;
   const btn = document.querySelector(`[data-action=export][data-k="${k}"][data-full=""]`);
-  if (btn) btn.innerHTML = `${icon("download", 16)} New (${exportRows(e.target.value || EXPORT_START).length})`;
+  if (btn) btn.innerHTML = `${icon("download", 16)} New (${exportRows(e.target.value || EXPORT_START, k).length})`;
 });
 async function doExport(k, full) {
   const from = full ? null : ($(`#expFrom-${k}`)?.value || lastExport(k));
-  const rows = exportRows(from);
+  const rows = exportRows(from, full ? null : k);
   if (!rows.length) return toast("Nothing new to export");
   const stamp = todayISO();
   if (k === "sheet") {
@@ -2699,7 +2707,14 @@ async function doExport(k, full) {
     saveFile(`letterboxd-${full ? "all" : "new"}-${stamp}.csv`, letterboxdCsv(rows), "text/csv");
     toast(`${rows.length} viewings saved for Letterboxd`);
   }
-  if (!full) { await updateDoc(doc(db, "users", state.user.uid), { [`exports.${k}`]: stamp }).catch(() => {}); setTimeout(renderExport, 300); }
+  if (!full) {
+    const byMovie = new Map();
+    for (const r of rows) byMovie.set(r.m.tmdbId, [...(byMovie.get(r.m.tmdbId) || r.m.exported?.[k] || []), r.date]);
+    await Promise.all([...byMovie].map(([id, dates]) => updateDoc(ref("movie", "mine", id), { [`exported.${k}`]: [...new Set(dates)].sort() }).catch(() => {})));
+    const latest = rows[rows.length - 1].date;
+    await updateDoc(doc(db, "users", state.user.uid), { [`exports.${k}`]: latest > lastExport(k) ? latest : lastExport(k) }).catch(() => {});
+    setTimeout(renderExport, 300);
+  }
 }
 
 // Applies a details file from Claude (runtime, genres, country, directors, viewing dates). No searching.
@@ -3027,7 +3042,7 @@ document.addEventListener("click", async (e) => {
     case "pickDecade": { const v = t.dataset.v; p.decades = !v ? [] : p.decades.includes(v) ? p.decades.filter((d) => d !== v) : [...p.decades, v]; p.results = null; return render(); }
     case "pickMood": { const v = t.dataset.v; p.moods = !v ? [] : p.moods.includes(v) ? p.moods.filter((m) => m !== v) : [...p.moods, v]; p.results = null; return render(); }
     case "dismissNews": {
-      for (const [k, x] of newOnServices().filter(([k2]) => k2 === kind)) updateDoc(ref(k, "mine", x.tmdbId), { newOn: deleteField() }).catch(() => {});
+      for (const [k, x] of newOnServices().filter(([k2]) => t.dataset.kind === "all" || k2 === kind)) updateDoc(ref(k, "mine", x.tmdbId), { newOn: deleteField() }).catch(() => {});
       return;
     }
     case "myInterest": {
