@@ -82,7 +82,7 @@ if (!configured) {
 }
 
 // Keep in step with VERSION in sw.js. Shown in the menu so you can check you have the latest.
-const APP_VERSION = "v1.4 beta (v70)";
+const APP_VERSION = "v1.4 beta (v71)";
 
 // Look for a new version on every start and when the app comes back to the foreground.
 // When a new service worker takes over, reload once so the new files are used.
@@ -733,6 +733,14 @@ async function migrate() {
   for (const m of list("movie", "mine").filter((x) => PLACE_RENAMES[x.where])) {
     updateDoc(ref("movie", "mine", m.tmdbId), { where: PLACE_RENAMES[m.where] }).catch(() => {});
   }
+  // "Other" split up: movies noted Flygfilm or IPTV get that as their place (the note was only saying where).
+  // Four without a note were also seen on a plane.
+  const FLIGHT_IDS = [799766, 1022789, 585, 1241982]; // Better Man, Inside Out 2, Monsters, Inc., Moana 2
+  for (const m of list("movie", "mine").filter((x) => x.where === "Other")) {
+    const n = (m.note || "").trim();
+    const place = /^flygfilm$/i.test(n) || FLIGHT_IDS.includes(Number(m.tmdbId)) ? "Flygfilm" : /^iptv$/i.test(n) ? "IPTV" : null;
+    if (place) updateDoc(ref("movie", "mine", m.tmdbId), { where: place, ...(n ? { note: deleteField() } : {}) }).catch(() => {});
+  }
   // Corrections you confirmed: viewing dates
   const VIEW_FIXES = { 680813: ["2021-02-06", "2022-02-06"] }; // Flee, seen twice
   for (const [fid, views] of Object.entries(VIEW_FIXES)) {
@@ -1374,8 +1382,11 @@ function renderHome() {
   </section>`);
 
   // Continue watching (series)
+  // Only what you are actively watching: an episode marked in the last 7 days
+  const active = (x) => Date.now() - lastWatched(x) < 7 * DAY;
   const watching = [...list("tv", "ours").filter((x) => x.status === "watching" && !caughtUp(x)).map((x) => [x, "ours"]),
     ...list("tv", "mine").filter((x) => x.status === "watching" && !caughtUp(x) && !oursActive("tv", x.tmdbId)).map((x) => [x, "mine"])]
+    .filter(([x]) => active(x))
     .sort(([a], [b]) => lastWatched(b) - lastWatched(a));
   if (watching.length) sections.push(`<section class="hsec wide">
     <h2>${icon("play", 18)} Continue watching <button class="btn link small" data-action="nav" data-kind="tv" data-tab="watching">All</button></h2>
@@ -1398,9 +1409,11 @@ function renderHome() {
   const soon = Date.now() + 8 * DAY;
   const eps = [...list("tv", "ours").map((x) => [x, "ours"]), ...list("tv", "mine").filter((x) => !get("tv", "ours", x.tmdbId)).map((x) => [x, "mine"])]
     .filter(([x]) => (x.status === "watching" || x.status === "want") && x.nextAir?.date && new Date(x.nextAir.date).getTime() >= Date.now() - DAY && new Date(x.nextAir.date).getTime() <= soon)
+    // Dismissed series stay away, unless you are actively watching them
+    .filter(([x]) => !epsHidden()[x.tmdbId] || active(x))
     .sort(([a], [b]) => a.nextAir.date.localeCompare(b.nextAir.date));
   if (eps.length) sections.push(`<section class="hsec">
-    <h2>${icon("tv", 18)} New episodes this week</h2>
+    <h2>${icon("tv", 18)} New episodes this week <button class="btn link small" data-action="dismissEps" data-ids="${eps.map(([x]) => x.tmdbId).join(",")}">Dismiss</button></h2>
     <ul class="hlist">${eps.map(([x]) => `<li data-action="open" data-kind="tv" data-id="${x.tmdbId}"><b>${esc(titleOf(x))}</b> <span class="muted">${epLabel(x.nextAir)} · ${fmtDate(x.nextAir.date)}</span></li>`).join("")}</ul>
   </section>`);
 
@@ -2415,7 +2428,7 @@ function topList(vs, keyFn, n = 5) {
   for (const v of vs) for (const k of [].concat(keyFn(v.m) || [])) if (k) c.set(k, (c.get(k) || 0) + 1);
   return [...c.entries()].sort((a, b) => b[1] - a[1] || String(a[0]).localeCompare(String(b[0]))).slice(0, n);
 }
-const OTHER_PLACES = ["other", "plex", "tv", "nedladdad"];
+const OTHER_PLACES = ["other", "plex", "tv", "nedladdad", "flygfilm", "iptv"];
 const statsState = { year: new Date().getFullYear() }; // null = all years
 
 function renderStats() {
@@ -2575,6 +2588,7 @@ function goalsHtml(year) {
     ${subs ? `<div class="goal-chips">${subs}</div>` : ""}${listed}`;
 }
 const goalOpen = { key: null };
+const epsHidden = () => state.users[state.user.uid]?.epsHidden || {};
 function goalsForm() {
   const g = myGoals();
   const row = (k, label) => `<label class="goal-row"><span>${label}</span><input type="number" min="0" max="999" inputmode="numeric" data-goal="${k}" value="${g[k]}"></label>`;
@@ -3157,6 +3171,11 @@ document.addEventListener("click", async (e) => {
       return save("movie", "mine", id, { status: "want", seenAt: deleteField(), myRating: deleteField(), views: deleteField(), where: deleteField(), note: deleteField(), review: deleteField() });
     }
     case "gffYear": gffState.year = t.dataset.y ? Number(t.dataset.y) : null; return render();
+    case "dismissEps": {
+      const patch = {};
+      for (const sid of (t.dataset.ids || "").split(",").filter(Boolean)) patch[`epsHidden.${sid}`] = true;
+      return updateDoc(doc(db, "users", uid), patch).catch((err) => toast("Could not save: " + err.message));
+    }
     case "goalOpen": goalOpen.key = goalOpen.key === t.dataset.k ? null : t.dataset.k; return render();
     case "goalsEdit": statsState.editGoals = !statsState.editGoals; return render();
     case "goalsSave": {
