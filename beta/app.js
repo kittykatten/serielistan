@@ -83,7 +83,7 @@ if (!configured) {
 }
 
 // Keep in step with VERSION in sw.js. Shown in the menu so you can check you have the latest.
-const APP_VERSION = "v1.4 beta (v82)";
+const APP_VERSION = "v1.4 beta (v83)";
 
 // Look for a new version on every start and when the app comes back to the foreground.
 // When a new service worker takes over, reload once so the new files are used.
@@ -2835,7 +2835,8 @@ document.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.
 // Short films have their own log in users/{uid}/shorts, one document per viewing.
 // They are never mixed with feature films: not in Watched, statistics, goals, search, exports or Help me pick.
 const SHORT_MAX = 59; // minutes: under an hour is a short, as in your sheet. Such movies are offered a move to Shorts
-const shortsState = { logOpen: (() => { try { return localStorage.getItem("shorts-log-open") === "1"; } catch { return false; } })(), year: null, scope: (() => { try { return localStorage.getItem("shorts-scope") || "all"; } catch { return "all"; } })(), edit: null, results: null };
+const foldPref = (k, dflt) => { try { const v = localStorage.getItem(k); return v == null ? dflt : v === "1"; } catch { return dflt; } };
+const shortsState = { logOpen: foldPref("shorts-log-open", false), yearsOpen: foldPref("shorts-years-open", true), year: null, scope: (() => { try { return localStorage.getItem("shorts-scope") || "all"; } catch { return "all"; } })(), edit: null, results: null };
 // Country names as in your sheet: USA and UK, the rest in full
 const shortCountry = (code) => ({ US: "USA", GB: "UK" })[code] || countryName(code);
 const shortIsGff = (s) => /gff/i.test(s.note || "");
@@ -2931,12 +2932,13 @@ function renderShorts() {
       <div class="tile"><div class="v">${vs.length ? Math.round(mins(vs) / vs.length) + " min" : "–"}</div><div class="l">average length</div></div>
       <div class="tile"><div class="v">${rated.length ? (rated.reduce((t, s) => t + s.rating, 0) / rated.length).toFixed(1) + " ★" : "–"}</div><div class="l">average rating</div></div>
     </div>
-    ${sel ? "" : `<section class="card stat"><h3>Per year</h3><div class="scroll-x"><table class="yt"><thead><tr><th>Year</th><th>Shorts</th><th>Time</th><th>At GFF</th></tr></thead><tbody>${perYear}</tbody></table></div></section>`}
+    ${sel ? "" : `<details class="card stat logfold" id="shortYears" ${shortsState.yearsOpen ? "open" : ""}><summary><h3>Per year</h3></summary><div class="scroll-x"><table class="yt"><thead><tr><th>Year</th><th>Shorts</th><th>Time</th><th>At GFF</th></tr></thead><tbody>${perYear}</tbody></table></div></details>`}
+    <section class="card stat"><h3>Top lists ${sel || "· all years"}</h3><div class="tops">${top("Countries", count((s) => s.country))}${top("Places", count((s) => s.where))}</div></section>
     <details class="card stat logfold" id="shortLog" ${shortsState.logOpen ? "open" : ""}><summary><h3>Log ${sel || "· all years"} <span class="muted small">${log.length}</span></h3></summary>
       ${log.length ? `<div class="scroll-x"><table class="yt gfflist shortlog"><thead><tr><th>Date</th><th>Short</th><th>Length</th><th>Where</th><th>Rating</th></tr></thead><tbody>
         ${log.map((s) => `<tr data-action="shortEdit" data-sid="${esc(s._id)}"><td>${fmtDate(s.date)}</td><td>${esc(s.title)} <span class="muted small">${esc([s.year, s.country].filter(Boolean).join(" · "))}${s.note ? ` · ${esc(s.note)}` : ""}</span></td><td>${s.runtime ? s.runtime + " min" : ""}</td><td>${esc((s.where || "").replace(/^bio,?\s*/i, ""))}</td><td><span class="stars">${starText(s.rating)}</span></td></tr>`).join("")}
       </tbody></table></div>` : `<p class="muted small">No shorts logged yet.</p>`}</details>
-    <section class="card stat"><h3>Top lists ${sel || "· all years"}</h3><div class="tops">${top("Countries", count((s) => s.country))}${top("Places", count((s) => s.where))}</div></section>`;
+`;
 }
 
 function readShortForm() {
@@ -2971,9 +2973,10 @@ async function putShort(s, replaceId, altTitles = []) {
 
 // The log folds open and shut; the app remembers which on this device
 document.addEventListener("toggle", (e) => {
-  if (e.target.id !== "shortLog") return;
-  shortsState.logOpen = e.target.open;
-  try { localStorage.setItem("shorts-log-open", e.target.open ? "1" : "0"); } catch {}
+  const key = { shortLog: ["logOpen", "shorts-log-open"], shortYears: ["yearsOpen", "shorts-years-open"] }[e.target.id];
+  if (!key) return;
+  shortsState[key[0]] = e.target.open;
+  try { localStorage.setItem(key[1], e.target.open ? "1" : "0"); } catch {}
 }, true);
 document.addEventListener("change", (e) => {
   if (e.target.id === "shWhere") { const n = $("#shWhereNew"); n.hidden = e.target.value !== "__new"; if (!n.hidden) n.focus(); }
