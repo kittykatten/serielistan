@@ -56,6 +56,7 @@ const ICONS = {
   ticket: '<path d="M3 8a2 2 0 0 0 2-2h14a2 2 0 0 0 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 0-2 2H5a2 2 0 0 0-2-2v-2a2 2 0 0 0 0-4z"/><path d="M14 6v12" stroke-dasharray="2 2"/>',
   target: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>',
   download: '<path d="M12 3v12M7 10l5 5 5-5M4 20h16"/>',
+  clap: '<path d="M3 10h18v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="m3 10 1.2-4.6a2 2 0 0 1 2.4-1.4l13 3.4-.6 2.6"/><path d="m8 4.6 2 3.6M13 5.9l2 3.6"/>',
   bulb: '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/>',
 };
 const icon = (name, size = 20, cls = "") => `<svg class="i ${cls}" viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true">${ICONS[name] || ""}</svg>`;
@@ -82,7 +83,7 @@ if (!configured) {
 }
 
 // Keep in step with VERSION in sw.js. Shown in the menu so you can check you have the latest.
-const APP_VERSION = "v1.4 beta (v75)";
+const APP_VERSION = "v1.4 beta (v76)";
 
 // Look for a new version on every start and when the app comes back to the foreground.
 // When a new service worker takes over, reload once so the new files are used.
@@ -522,12 +523,13 @@ const state = {
   moreOpen: false, // phone: the More sheet
   starDialog: null, // { kind, id } when a fourth star is tried
   open: null, // { kind, id } for the detail sheet
+  shorts: [], shortsLoaded: false, shortsErr: null,
   preview: null, // TMDB data for an item that is in neither list
   sheetSeason: null,
 };
 if (!["watchlist", "watching", "watched"].includes(state.tab.tv)) state.tab.tv = "watchlist";
 if (state.tab.movie === "gff") state.tab.movie = "stats";
-if (!["watchlist", "watched", "stats"].includes(state.tab.movie)) state.tab.movie = "watchlist";
+if (!["watchlist", "watched", "stats", "shorts"].includes(state.tab.movie)) state.tab.movie = "watchlist";
 
 const list = (kind, scope) => state.data[kind][scope];
 const get = (kind, scope, id) => list(kind, scope).find((x) => String(x.tmdbId) === String(id));
@@ -650,6 +652,7 @@ function startListening() {
       }));
     }
   }
+  listenShorts();
   renderShell();
   importFromLink();
 }
@@ -903,9 +906,9 @@ function advance(kind, scope, id) {
 // Navigation: a side menu on wide screens, a bar at the bottom on phones. Same items, same icons.
 const TABS = {
   tv: [["watchlist", "list", "Watchlist"], ["watching", "play", "Watching"], ["watched", "check", "Watched"]],
-  movie: [["watchlist", "list", "Watchlist"], ["watched", "check", "Watched"], ["stats", "chart", "Statistics"]],
+  movie: [["watchlist", "list", "Watchlist"], ["watched", "check", "Watched"], ["stats", "chart", "Statistics"], ["shorts", "clap", "Shorts"]],
 };
-const TAB_NAMES = { watchlist: "Watchlist", watching: "Watching", watched: "Watched", stats: "Statistics" };
+const TAB_NAMES = { watchlist: "Watchlist", watching: "Watching", watched: "Watched", stats: "Statistics", shorts: "Shorts" };
 const KIND_NAMES = { tv: "Series", movie: "Movies" };
 function renderShell() {
   $("#app").innerHTML = `
@@ -973,6 +976,7 @@ function moreSheetHtml() {
     <div class="more-sheet"><div class="handle"></div>
       <button class="nav" data-action="nav" data-kind="tv" data-tab="watching">${icon("play")}<span>Series I'm watching</span></button>
       <button class="nav" data-action="nav" data-kind="movie" data-tab="stats">${icon("chart")}<span>Movie statistics</span></button>
+      <button class="nav" data-action="nav" data-kind="movie" data-tab="shorts">${icon("clap")}<span>Shorts</span></button>
       <p class="muted small">Signed in as ${esc(myName() || "")}</p>
     </div>`;
 }
@@ -1003,7 +1007,7 @@ let heldRender = false;
 const dropdownOpen = () => {
   const a = document.activeElement;
   // also while you type a goal or pick an export date
-  return (a?.tagName === "SELECT" || a?.matches?.("[data-goal], input[type=date]")) && !!$("#main")?.contains(a);
+  return (a?.tagName === "SELECT" || a?.matches?.("[data-goal], input[type=date], [data-short]")) && !!$("#main")?.contains(a);
 };
 // The same while a finger or mouse button is down: a button drawn again between press and release
 // never gets the click, so the menu felt dead while things were updated in the background.
@@ -1052,6 +1056,7 @@ function renderNow() {
   else if (tab === "watching") renderWatching(kind);
   else if (tab === "watched") renderWatched(kind);
   else if (tab === "stats") renderStats();
+  else if (tab === "shorts") renderShorts();
   else renderWatchlist(kind);
   if (state.open) renderSheet();
   renderSettings();
@@ -1774,6 +1779,7 @@ function renderSheet() {
     myBlock = `
       <section>
         <h3>${mine.seenAt ? `You saw it ${fmtSeen(mine.seenAt)}` : "You have seen it"} <button class="btn link small" data-action="unseen">Not seen</button></h3>
+        ${mine.runtime && mine.runtime <= 60 ? `<button class="btn link small" data-action="shortMove" data-id="${mine.tmdbId}">This is a short: move to Shorts</button>` : ""}
         ${mine.views?.length > 1 ? `<p class="muted small">Seen ${mine.views.length} times: ${mine.views.map((d) => fmtSeen(new Date(d + "T12:00:00").getTime())).join(", ")}</p>` : ""}
         <button class="btn link small" data-action="seenAgain">＋ Seen it again today</button>
         ${mine.rewatch
@@ -2168,6 +2174,12 @@ function renderImport() {
       <button class="btn link small" data-action="importReset">Cancel</button>`;
   } else if (imp.phase === "applied") {
     body = `<p><b>Done.</b> ${imp.applied} movies updated or added.</p><button class="btn link small" data-action="importReset">Import another file</button>`;
+  } else if (imp.shorts) {
+    body = `<p>The file has <b>${imp.shorts.length}</b> short films. They go to Shorts, not to your movies. Shorts you already have are filled in, not added twice.</p>
+      <button class="btn primary wide" data-action="shortsImport">Save shorts</button>
+      <button class="btn link small" data-action="importReset">Cancel</button>`;
+  } else if (imp.shortsDone) {
+    body = `<p><b>Done.</b> ${imp.shortsDone} shorts saved. You find them under Movies → Shorts.</p><button class="btn link small" data-action="importReset">Import another file</button>`;
   } else if (imp.details) {
     body = `
       <p>The file has details for <b>${imp.details.length}</b> movies: length, genres, country, directors and viewing dates. Nothing needs to be looked up.</p>
@@ -2184,13 +2196,14 @@ function renderImport() {
       <p class="muted small">Choose an import file that Claude made from your Letterboxd export and spreadsheet.</p>
       <label class="btn wide filebtn">Choose file…<input id="importFile" type="file" accept=".json,application/json" hidden></label>`;
   }
-  box.innerHTML = `<h3>Import movies</h3>${body}`;
+  box.innerHTML = `<h3>Import movies and shorts</h3>${body}`;
   box.querySelectorAll("[data-keep]").forEach((cb) => (cb.onchange = () => { imp.keep[cb.dataset.keep] = cb.checked; }));
   const input = $("#importFile");
   if (input) input.onchange = async (e) => {
     try {
       const data = JSON.parse(await e.target.files[0].text());
       if (data.kind === "serielistan-movie-details") imp.details = data.items;
+      else if (data.kind === "serielistan-shorts") imp.shorts = data.items;
       else if (data.kind !== "serielistan-movie-import") throw new Error("This is not an import file from Claude.");
       else imp.items = data.items;
     } catch (err) { toast("Could not read the file: " + err.message); }
@@ -2666,6 +2679,218 @@ function renderGff() {
       </tbody></table></section>` : `<p class="muted small">Pick a year to see every movie in GFF-number order.</p>`}`;
 }
 
+// ---------- Shorts ----------
+// Short films have their own log in users/{uid}/shorts, one document per viewing.
+// They are never mixed with feature films: not in Watched, statistics, goals, search, exports or Help me pick.
+const SHORT_MAX = 40; // minutes; TMDB movies this short are offered a move to Shorts
+const shortsState = { year: null, scope: (() => { try { return localStorage.getItem("shorts-scope") || "all"; } catch { return "all"; } })(), edit: null, results: null };
+// Country names as in your sheet: USA and UK, the rest in full
+const shortCountry = (code) => ({ US: "USA", GB: "UK" })[code] || countryName(code);
+const shortIsGff = (s) => /gff/i.test(s.note || "");
+const shortYear = (s) => Number((s.date || "").slice(0, 4)) || null;
+const shortId = (title, date) => `${date || "nodate"}_${(title || "short").toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60) || "short"}`;
+const shortsRef = (id) => doc(db, "users", state.user.uid, "shorts", id);
+const allPlaces = () => [...new Set([...list("movie", "mine").map((m) => m.where), ...state.shorts.map((s) => s.where)].filter(Boolean))].sort((a, b) => a.localeCompare(b, "sv"));
+// Movies in your own list that are really shorts (40 minutes or less)
+const shortLookingMovies = () => list("movie", "mine").filter((m) => m.status === "seen" && m.runtime && m.runtime <= SHORT_MAX);
+
+function listenShorts() {
+  unsubs.push(onSnapshot(collection(db, "users", state.user.uid, "shorts"), (snap) => {
+    state.shorts = snap.docs.map((d) => ({ ...d.data(), _id: d.id }));
+    state.shortsLoaded = true; state.shortsErr = null;
+    if (state.tab.movie === "shorts" || settingsOpen) renderSoon();
+  }, (err) => { state.shortsErr = err; state.shortsLoaded = true; render(); }));
+}
+
+function shortForm(s) {
+  const r = shortsState.results;
+  const places = allPlaces();
+  return `<section class="card stat short-form">
+    <h3>${s._id ? "Edit short" : "Log a short"}</h3>
+    <label class="field-label" for="shTitle">Title</label>
+    <div class="row-in"><input id="shTitle" data-short value="${esc(s.title || "")}" placeholder="Title" autocomplete="off"><button class="btn small" data-action="shortFind">Find on TMDB</button></div>
+    ${r ? `<ul class="hlist sh-results">${r.length ? r.map((x) => `<li data-action="shortPick" data-id="${x.id}"><b>${esc(x.title)}</b> <span class="muted">${esc((x.release_date || "").slice(0, 4))}</span></li>`).join("") : `<li class="muted small">Not found on TMDB. Fill in the rest yourself.</li>`}</ul>` : ""}
+    <div class="grid2">
+      <div><label class="field-label" for="shDate">Date</label><input id="shDate" data-short inputmode="numeric" placeholder="YYYY-MM-DD" value="${esc(s.date || todayISO())}" autocomplete="off"></div>
+      <div><label class="field-label" for="shLen">Length (min)</label><input id="shLen" data-short inputmode="numeric" value="${esc(s.runtime ?? "")}" autocomplete="off"></div>
+      <div><label class="field-label" for="shYear">Year</label><input id="shYear" data-short inputmode="numeric" value="${esc(s.year || "")}" autocomplete="off"></div>
+      <div><label class="field-label" for="shCountry">Country</label><input id="shCountry" data-short value="${esc(s.country || "")}" autocomplete="off"></div>
+    </div>
+    <label class="field-label" for="shWhere">Where did you watch it?</label>
+    <select id="shWhere" class="field" data-short>
+      <option value="">Not set</option>
+      ${places.map((w) => `<option value="${esc(w)}" ${w === s.where ? "selected" : ""}>${esc(w)}</option>`).join("")}
+      <option value="__new">New place…</option>
+    </select>
+    <input id="shWhereNew" class="where-new" data-short hidden placeholder="Name of the new place" autocomplete="off">
+    <label class="field-label" for="shRating">Rating</label>
+    <select id="shRating" class="field" data-short>
+      <option value="">No rating</option>
+      ${[0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5].map((v) => `<option value="${v}" ${s.rating === v ? "selected" : ""}>${starText(v)} ${v}</option>`).join("")}
+    </select>
+    <label class="field-label" for="shNote">Note <span class="muted">(for example GFF2027 if you saw it at the festival)</span></label>
+    <input id="shNote" data-short value="${esc(s.note || "")}" placeholder="Note" autocomplete="off">
+    <label class="field-label" for="shComment">Comment</label>
+    <textarea id="shComment" data-short rows="3" placeholder="Write a comment…">${esc(s.comment || "")}</textarea>
+    <input type="hidden" id="shTmdb" value="${esc(s.tmdbId || "")}">
+    <div class="acts">
+      <button class="btn primary" data-action="shortSave">Save</button>
+      <button class="btn link small" data-action="shortCancel">Cancel</button>
+      ${s._id ? `<button class="btn link small red" data-action="shortDelete">Delete</button>` : ""}
+    </div>
+  </section>`;
+}
+
+function renderShorts() {
+  const main = $("#main");
+  main.dataset.view = "shorts";
+  const head = `${pageH1("Movies · Shorts")}`;
+  if (state.shortsErr) {
+    main.innerHTML = `${head}<div class="notice">Shorts need a small change in the database rules before they work. Follow the steps Claude gave you for <b>Firebase → Firestore → Rules</b>, then reload the app.<br><span class="muted small">${esc(state.shortsErr.code || state.shortsErr.message || "")}</span></div>`;
+    return;
+  }
+  if (!state.shortsLoaded) { main.innerHTML = `${head}<div class="splash"><div class="spinner"></div></div>`; return; }
+  const sc = shortsState.scope;
+  const all = state.shorts.filter((s) => sc === "all" || (sc === "gff") === shortIsGff(s));
+  const years = [...new Set(all.map(shortYear).filter(Boolean))].sort((a, b) => b - a);
+  const sel = shortsState.year && years.includes(shortsState.year) ? shortsState.year : null;
+  const vs = sel ? all.filter((s) => shortYear(s) === sel) : all;
+  const mins = (l) => l.reduce((t, s) => t + (Number(s.runtime) || 0), 0);
+  const rated = vs.filter((s) => s.rating);
+  const editing = shortsState.edit === "new" ? {} : shortsState.edit ? state.shorts.find((s) => s._id === shortsState.edit) : null;
+  const top = (title, rows) => `<div class="toplist"><h4>${title}</h4>${rows.length ? `<ol>${rows.map(([k, n]) => `<li><span>${esc(k)}</span><b>${n}</b></li>`).join("")}</ol>` : `<p class="muted small">No data yet</p>`}</div>`;
+  const count = (f, n = 8) => { const c = {}; vs.forEach((s) => { const k = f(s); if (k) c[k] = (c[k] || 0) + 1; }); return Object.entries(c).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "sv")).slice(0, n); };
+  const perYear = years.map((y) => { const yv = all.filter((s) => shortYear(s) === y); return `<tr class="${sel === y ? "sel" : ""}"><td>${y}</td><td>${yv.length}</td><td>${fmtDuration(mins(yv)) || "–"}</td><td>${yv.filter(shortIsGff).length}</td></tr>`; }).join("");
+  const log = [...vs].sort((a, b) => (b.date || "").localeCompare(a.date || "") || (a.title || "").localeCompare(b.title || "", "sv"));
+  const looks = shortLookingMovies();
+  main.innerHTML = `${head}
+    <div class="modes scope">${STATS_SCOPES.map(([k, l]) => `<button class="${sc === k ? "on" : ""}" data-action="shortScope" data-s="${k}">${l}</button>`).join("")}</div>
+    <div class="chips">
+      <button class="chip ${sel ? "" : "on"}" data-action="shortYear" data-y="">All years</button>
+      ${years.map((y) => `<button class="chip ${sel === y ? "on" : ""}" data-action="shortYear" data-y="${y}">${y}</button>`).join("")}
+    </div>
+    ${editing ? shortForm(editing) : `<button class="btn primary wide" data-action="shortNew">＋ Log a short</button>`}
+    ${looks.length ? `<div class="notice small"><b>${looks.length} ${looks.length === 1 ? "movie is" : "movies are"} ${SHORT_MAX} minutes or shorter.</b> Move them here so they are not counted as feature films.
+      <ul class="hlist">${looks.map((m) => `<li><span data-action="open" data-kind="movie" data-id="${m.tmdbId}"><b>${esc(m.title)}</b> <span class="muted">${esc(yearShown(m))} · ${m.runtime} min</span></span> <button class="btn link small" data-action="shortMove" data-id="${m.tmdbId}">Move to Shorts</button></li>`).join("")}</ul></div>` : ""}
+    <div class="tiles">
+      <div class="tile"><div class="v">${vs.length}</div><div class="l">shorts${sel ? "" : " in total"}</div></div>
+      <div class="tile"><div class="v">${fmtDuration(mins(vs)) || "0 min"}</div><div class="l">watched</div></div>
+      <div class="tile"><div class="v">${vs.length ? Math.round(mins(vs) / vs.length) + " min" : "–"}</div><div class="l">average length</div></div>
+      <div class="tile"><div class="v">${rated.length ? (rated.reduce((t, s) => t + s.rating, 0) / rated.length).toFixed(1) + " ★" : "–"}</div><div class="l">average rating</div></div>
+    </div>
+    ${sel ? "" : `<section class="card stat"><h3>Per year</h3><div class="scroll-x"><table class="yt"><thead><tr><th>Year</th><th>Shorts</th><th>Time</th><th>At GFF</th></tr></thead><tbody>${perYear}</tbody></table></div></section>`}
+    <section class="card stat"><h3>Log ${sel || "· all years"}</h3>
+      ${log.length ? `<div class="scroll-x"><table class="yt gfflist shortlog"><thead><tr><th>Date</th><th>Short</th><th>Length</th><th>Where</th><th>Rating</th></tr></thead><tbody>
+        ${log.map((s) => `<tr data-action="shortEdit" data-sid="${esc(s._id)}"><td>${fmtDate(s.date)}</td><td>${esc(s.title)} <span class="muted small">${esc([s.year, s.country].filter(Boolean).join(" · "))}${s.note ? ` · ${esc(s.note)}` : ""}</span></td><td>${s.runtime ? s.runtime + " min" : ""}</td><td>${esc((s.where || "").replace(/^bio,?\s*/i, ""))}</td><td><span class="stars">${starText(s.rating)}</span></td></tr>`).join("")}
+      </tbody></table></div>` : `<p class="muted small">No shorts logged yet.</p>`}</section>
+    <section class="card stat"><h3>Top lists ${sel || "· all years"}</h3><div class="tops">${top("Countries", count((s) => s.country))}${top("Places", count((s) => s.where))}</div></section>`;
+}
+
+function readShortForm() {
+  const v = (id) => ($("#" + id)?.value || "").trim();
+  let where = v("shWhere");
+  if (where === "__new") where = v("shWhereNew");
+  const runtime = Number(v("shLen")), rating = Number(v("shRating"));
+  return {
+    title: v("shTitle"), date: v("shDate"), runtime: runtime > 0 ? Math.round(runtime) : null, year: v("shYear") || null, country: v("shCountry") || null,
+    where: where || null, rating: rating || null, note: v("shNote") || null, comment: v("shComment") || null, tmdbId: Number(v("shTmdb")) || null,
+  };
+}
+
+// Save one short. A viewing of the same title within a few days is the same viewing: it is filled in, not added twice.
+async function putShort(s, replaceId) {
+  const near = state.shorts.find((x) => x._id !== replaceId && (x.title || "").toLowerCase() === s.title.toLowerCase()
+    && Math.abs(new Date(x.date) - new Date(s.date)) <= 3 * DAY);
+  const clean = Object.fromEntries(Object.entries(s).filter(([, v]) => v != null && v !== ""));
+  if (near && !replaceId) {
+    const fill = Object.fromEntries(Object.entries(clean).filter(([k]) => near[k] == null || near[k] === ""));
+    if (Object.keys(fill).length) await updateDoc(shortsRef(near._id), fill);
+    return near._id;
+  }
+  const id = replaceId || shortId(s.title, s.date);
+  await setDoc(shortsRef(id), { ...clean, addedAt: Date.now() });
+  return id;
+}
+
+document.addEventListener("change", (e) => {
+  if (e.target.id === "shWhere") { const n = $("#shWhereNew"); n.hidden = e.target.value !== "__new"; if (!n.hidden) n.focus(); }
+});
+
+document.addEventListener("click", async (e) => {
+  const t = e.target.closest("[data-action^='short']");
+  if (!t) return;
+  const a = t.dataset.action;
+  try {
+    switch (a) {
+      case "shortScope": shortsState.scope = t.dataset.s; try { localStorage.setItem("shorts-scope", t.dataset.s); } catch {} return render();
+      case "shortYear": shortsState.year = t.dataset.y ? Number(t.dataset.y) : null; return render();
+      case "shortNew": shortsState.edit = "new"; shortsState.results = null; render(); return $("#shTitle")?.focus();
+      case "shortEdit": shortsState.edit = t.dataset.sid; shortsState.results = null; render(); return $(".short-form")?.scrollIntoView({ block: "start", behavior: "smooth" });
+      case "shortCancel": shortsState.edit = null; shortsState.results = null; return render();
+      case "shortFind": {
+        const q = ($("#shTitle")?.value || "").trim();
+        if (!q) return toast("Write a title first");
+        const keep = readShortForm();
+        const r = await tmdb("/search/movie", { query: q });
+        shortsState.results = (r.results || []).slice(0, 6);
+        render();
+        const s = shortsState.edit === "new" ? null : state.shorts.find((x) => x._id === shortsState.edit);
+        // keep what you had typed
+        for (const [id, k] of [["shTitle", "title"], ["shDate", "date"], ["shLen", "runtime"], ["shYear", "year"], ["shCountry", "country"], ["shNote", "note"], ["shComment", "comment"]]) if ($("#" + id) && keep[k] != null) $("#" + id).value = keep[k];
+        void s; return;
+      }
+      case "shortPick": {
+        const d = await tmdb(`/movie/${t.dataset.id}`, { language: "en-US" });
+        const set = (id, v) => { if ($("#" + id) && v != null && v !== "") $("#" + id).value = v; };
+        set("shTitle", d.title); set("shYear", (d.release_date || "").slice(0, 4)); set("shLen", d.runtime || "");
+        set("shCountry", d.production_countries?.[0] ? shortCountry(d.production_countries[0].iso_3166_1) : ""); set("shTmdb", d.id);
+        shortsState.results = null; t.closest("ul")?.remove();
+        return;
+      }
+      case "shortSave": {
+        const s = readShortForm();
+        if (!s.title) return toast("The short needs a title");
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(s.date)) return toast("Write the date as YYYY-MM-DD");
+        const old = shortsState.edit !== "new" ? shortsState.edit : null;
+        const newId = old && shortId(s.title, s.date) !== old ? null : old;
+        if (old && !newId) await deleteDoc(shortsRef(old)); // title or date changed: the id follows them
+        await putShort(s, newId || (old ? shortId(s.title, s.date) : null));
+        shortsState.edit = null; shortsState.results = null;
+        toast(`Saved: ${s.title}`); return render();
+      }
+      case "shortDelete": {
+        const s = state.shorts.find((x) => x._id === shortsState.edit);
+        if (!s || !confirm(`Delete ${s.title} (${fmtDate(s.date)}) from Shorts?`)) return;
+        await deleteDoc(shortsRef(s._id));
+        shortsState.edit = null; toast("Deleted"); return render();
+      }
+      case "shortMove": return moveToShorts(t.dataset.id);
+      case "shortsImport": {
+        const items = imp.shorts; imp.shorts = null;
+        let n = 0;
+        for (const it of items) { await putShort(it); n++; }
+        toast(`${n} shorts imported`); imp.shortsDone = n; return renderImport();
+      }
+    }
+  } catch (err) { toast("Could not save: " + err.message); }
+});
+
+// A movie that is really a short: every viewing becomes a short, and the movie leaves your movie list
+async function moveToShorts(id) {
+  const m = get("movie", "mine", String(id)) || list("movie", "mine").find((x) => String(x.tmdbId) === String(id));
+  if (!m) return;
+  if (!confirm(`Move ${m.title} to Shorts? It is removed from your movies, so it no longer counts in your movie statistics.`)) return;
+  const dates = (m.views?.length ? m.views : [lastView(m) || todayISO()]);
+  const country = m.country ? shortCountry(m.country) : null;
+  for (const date of dates) {
+    await putShort({ title: m.title, date, runtime: m.runtime || null, year: yearNum(m) ? String(yearNum(m)) : null, country,
+      where: m.where || null, rating: m.myRating || null, note: m.note || null, comment: m.review || null, tmdbId: m.tmdbId });
+  }
+  await deleteDoc(ref("movie", "mine", m.tmdbId));
+  if (state.open?.kind === "movie" && String(state.open.id) === String(m.tmdbId)) closeSheet();
+  toast(`${m.title} moved to Shorts`);
+}
+
 // ---------- Exports ----------
 // "New since": viewings dated after the date you choose (by default, the day you last exported that way).
 // "Everything": all viewings. Rating, place, note and comment belong to the movie, so they go on its latest viewing.
@@ -2828,7 +3053,7 @@ function downloadBackup() {
     appVersion: APP_VERSION,
     user: { uid, email: state.user.email, name: myName(), ...state.users[uid] },
     settings: state.settings,
-    mine: { shows: list("tv", "mine"), movies: list("movie", "mine") },
+    mine: { shows: list("tv", "mine"), movies: list("movie", "mine"), shorts: state.shorts.map(({ _id, ...s }) => ({ id: _id, ...s })) },
     ours: { shows: list("tv", "ours"), movies: list("movie", "ours") },
   };
   const blob = new Blob([JSON.stringify(data, null, 1)], { type: "application/json" });
@@ -2946,7 +3171,7 @@ document.addEventListener("click", async (e) => {
     case "backup": return downloadBackup();
     case "importStart": return runImport();
     case "importApply": return applyImport();
-    case "importReset": Object.assign(imp, { items: null, details: null, phase: "idle", plan: null }); return renderImport();
+    case "importReset": Object.assign(imp, { items: null, details: null, shorts: null, shortsDone: 0, phase: "idle", plan: null }); return renderImport();
     case "useGffNumber": { const el = $("#noteText"); if (el) { el.value = nextGffNote(); el.focus(); } t.remove(); return; }
     case "saveReview": {
       const text = $("#reviewText")?.value.trim() || "";

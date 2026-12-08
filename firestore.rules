@@ -24,6 +24,10 @@ service cloud.firestore {
       match /shows/{showId} {
         allow read, write: if isMember() && request.auth.uid == userId;
       }
+      // Kortfilmer: egen logg, bara personen själv
+      match /shorts/{shortId} {
+        allow read, write: if isMember() && request.auth.uid == userId;
+      }
     }
 
     // Filmer som ni delar (Our stuff)

@@ -1,7 +1,7 @@
 # Att göra längre fram
 
 ## Nästa version
-Allt nedan finns i v1.4 beta (v75), väntar på test och släpp:
+Allt nedan finns i v1.4 beta (v76), väntar på test och släpp:
 - Where did you watch it? som rullgardin med New place… (sparas direkt)
 - Mål: 50 filmer utan GFF + delmål (1 animerad, 1 dokumentär, 5 ej engelska, 2 på bio, 1 före 1983). Startsidan och Stats. Går att ändra under Stats → Edit goals.
 - Stats Per year: filmer och timmar per månad, med och utan GFF. Tabeller i hela timmar, stora rutor i timmar och minuter.
@@ -15,6 +15,7 @@ Allt nedan finns i v1.4 beta (v75), väntar på test och släpp:
 - Stats, Where you watch: Cinemas / My streaming / Other (Other, Plex, TV). Nedladdad döpt om till Plex i alla sedda filmer.
 - Nya platser Flygfilm och IPTV (under Other). Other-filmer med note Flygfilm/IPTV flyttade dit, plus Better Man, Inside Out 2, Monsters, Inc. och Moana 2 som Flygfilm.
 - Stats heter Statistics och har väljaren All / Without GFF / GFF only (GFF-fliken borttagen, GFF-vyn ligger under GFF only). Ingen sökruta på Statistics.
+- Shorts (Movies → Shorts): egen logg och statistik för kortfilmer i users/{uid}/shorts, aldrig blandat med långfilmer. Logga med TMDB-sökning eller för hand. Import av fliken Kortfilmer (84 st). Filmer på 40 min eller kortare föreslås flyttas dit. Kräver ny Firestore-regel för shorts.
 - Where you watch: "(X of Y have a place)" är klickbar och listar filmerna utan plats.
 - Målen gäller 2027 och framåt, bara innevarande år. Under 2026 visas de som förhandsvisning på 2026 (Goals 2027 · preview on 2026). Tidigare år har inga mål.
 - Statistics för ett valt år: Per month som staplar jan–dec överst (med snitt), tabellen Per year och rutnätet Month by month visas bara under All years.
@@ -32,7 +33,3 @@ Allt nedan finns i v1.4 beta (v75), väntar på test och släpp:
 - GFF-läge (tillförde inget utöver datum och "Use GFF…"-knappen som redan finns).
 
 Arbetssätt: nya önskemål samlas här, byggs och testas i /beta/, och släpps sedan som en version.
-
-## Idéer att bestämma
-
-- Kortfilmer: en egen sida med logg och statistik, ingen watchlist. Räknas aldrig i filmstatistik eller mål. Väntar på Kittys svar om loggning, import från fliken Kortfilmer och var sidan ska ligga.
