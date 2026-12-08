@@ -83,7 +83,7 @@ if (!configured) {
 }
 
 // Keep in step with VERSION in sw.js. Shown in the menu so you can check you have the latest.
-const APP_VERSION = "v1.4 beta (v79)";
+const APP_VERSION = "v1.4 beta (v80)";
 
 // Look for a new version on every start and when the app comes back to the foreground.
 // When a new service worker takes over, reload once so the new files are used.
@@ -778,6 +778,13 @@ async function migrate() {
     updateDoc(ref("movie", "mine", m.tmdbId), { note: note ? m.note : tag, review: rest || deleteField() }).catch(() => {});
   }
   moveShortMovies();
+  // Wrong matches you confirmed: sr (GFF 2024) is Lea Hartlaub's sr
+  const MOVIE_FIXES = { 1013577: 1219595 };
+  for (const [from, to] of Object.entries(MOVIE_FIXES)) {
+    if (!get("movie", "mine", from) || movingIds.has(from)) continue;
+    movingIds.add(from);
+    replaceMovie(from, to, false).catch((err) => { movingIds.delete(from); console.warn("Fix failed", err); });
+  }
   // Dr. Horrible's Sing-Along Blog is a series on TMDB, not a movie
   const SERIES_NOT_MOVIES = { 337374: 5739 };
   for (const [mid, tvId] of Object.entries(SERIES_NOT_MOVIES)) {
@@ -1826,7 +1833,7 @@ function renderSheet() {
     myBlock = `
       <section>
         <h3>${mine.seenAt ? `You saw it ${fmtSeen(mine.seenAt)}` : "You have seen it"} <button class="btn link small" data-action="unseen">Not seen</button></h3>
-        ${mine.runtime && mine.runtime <= 60 ? `<button class="btn link small" data-action="shortMove" data-id="${mine.tmdbId}">This is a short: move to Shorts</button>` : ""}
+        ${mine.runtime && mine.runtime <= SHORT_MAX ? `<button class="btn link small" data-action="shortMove" data-id="${mine.tmdbId}">This is a short: move to Shorts</button>` : ""}
         ${mine.views?.length > 1 ? `<p class="muted small">Seen ${mine.views.length} times: ${mine.views.map((d) => fmtSeen(new Date(d + "T12:00:00").getTime())).join(", ")}</p>` : ""}
         <button class="btn link small" data-action="seenAgain">＋ Seen it again today</button>
         ${mine.rewatch
@@ -2741,7 +2748,7 @@ function renderGff() {
 // A movie matched to the wrong TMDB title (often from the import): everything you added moves to the right one.
 const wrongState = { id: null, results: null };
 // Fields that are yours, not TMDB's. They follow the movie to the right title.
-const MOVE_MINE = ["status", "addedAt", "seenAt", "myRating", "review", "tags", "where", "note", "views", "rewatch", "myInterest", "exported", "updatedAt"];
+const MOVE_MINE = ["notShort", "status", "addedAt", "seenAt", "myRating", "review", "tags", "where", "note", "views", "rewatch", "myInterest", "exported", "updatedAt"];
 function wrongMovieHtml(m) {
   if (wrongState.id !== String(m.tmdbId)) return `<p class="small"><button class="btn link small" data-action="wrongOpen">Wrong movie?</button></p>`;
   const r = wrongState.results;
@@ -2809,7 +2816,7 @@ document.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.
 // ---------- Shorts ----------
 // Short films have their own log in users/{uid}/shorts, one document per viewing.
 // They are never mixed with feature films: not in Watched, statistics, goals, search, exports or Help me pick.
-const SHORT_MAX = 40; // minutes; TMDB movies this short are offered a move to Shorts
+const SHORT_MAX = 59; // minutes: under an hour is a short, as in your sheet. Such movies are offered a move to Shorts
 const shortsState = { year: null, scope: (() => { try { return localStorage.getItem("shorts-scope") || "all"; } catch { return "all"; } })(), edit: null, results: null };
 // Country names as in your sheet: USA and UK, the rest in full
 const shortCountry = (code) => ({ US: "USA", GB: "UK" })[code] || countryName(code);
@@ -2819,7 +2826,7 @@ const shortId = (title, date) => `${date || "nodate"}_${(title || "short").toLow
 const shortsRef = (id) => doc(db, "users", state.user.uid, "shorts", id);
 const allPlaces = () => [...new Set([...list("movie", "mine").map((m) => m.where), ...state.shorts.map((s) => s.where)].filter(Boolean))].sort((a, b) => a.localeCompare(b, "sv"));
 // Movies in your own list that are really shorts (40 minutes or less)
-const shortLookingMovies = () => list("movie", "mine").filter((m) => m.status === "seen" && m.runtime && m.runtime <= SHORT_MAX);
+const shortLookingMovies = () => list("movie", "mine").filter((m) => m.status === "seen" && m.runtime && m.runtime <= SHORT_MAX && !m.notShort);
 
 function listenShorts() {
   unsubs.push(onSnapshot(collection(db, "users", state.user.uid, "shorts"), (snap) => {
@@ -2898,8 +2905,8 @@ function renderShorts() {
       ${years.map((y) => `<button class="chip ${sel === y ? "on" : ""}" data-action="shortYear" data-y="${y}">${y}</button>`).join("")}
     </div>
     ${editing ? shortForm(editing) : `<button class="btn primary wide" data-action="shortNew">＋ Log a short</button>`}
-    ${looks.length ? `<div class="notice small"><b>${looks.length} ${looks.length === 1 ? "movie is" : "movies are"} ${SHORT_MAX} minutes or shorter.</b> Move them here so they are not counted as feature films.
-      <ul class="hlist">${looks.map((m) => `<li><span data-action="open" data-kind="movie" data-id="${m.tmdbId}"><b>${esc(m.title)}</b> <span class="muted">${esc(yearShown(m))} · ${m.runtime} min</span></span> <button class="btn link small" data-action="shortMove" data-id="${m.tmdbId}">Move to Shorts</button></li>`).join("")}</ul></div>` : ""}
+    ${looks.length ? `<div class="notice small"><b>${looks.length} ${looks.length === 1 ? "movie is" : "movies are"} under an hour long.</b> Move them here so they are not counted as feature films. ${looks.length > 1 ? `<button class="btn small" data-action="shortMoveAll">Move all ${looks.length} to Shorts</button>` : ""}
+      <ul class="hlist">${looks.map((m) => `<li><span data-action="open" data-kind="movie" data-id="${m.tmdbId}"><b>${esc(m.title)}</b> <span class="muted">${esc(yearShown(m))} · ${m.runtime} min</span></span> <span><button class="btn link small" data-action="shortMove" data-id="${m.tmdbId}">Move to Shorts</button> <button class="btn link small" data-action="shortKeep" data-id="${m.tmdbId}">Keep as movie</button></span></li>`).join("")}</ul></div>` : ""}
     <div class="tiles">
       <div class="tile"><div class="v">${vs.length}</div><div class="l">shorts${sel ? "" : " in total"}</div></div>
       <div class="tile"><div class="v">${fmtDuration(mins(vs)) || "0 min"}</div><div class="l">watched</div></div>
@@ -2926,8 +2933,12 @@ function readShortForm() {
 }
 
 // Save one short. A viewing of the same title within a few days is the same viewing: it is filled in, not added twice.
-async function putShort(s, replaceId) {
-  const near = state.shorts.find((x) => x._id !== replaceId && (x.title || "").toLowerCase() === s.title.toLowerCase()
+// Titles are compared without case and punctuation, and also against other titles of the same short
+// (a short from Letterboxd has its English title, the same one in your sheet often its Swedish title).
+const titleKey = (t) => (t || "").toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]/g, "");
+async function putShort(s, replaceId, altTitles = []) {
+  const keys = new Set([s.title, ...altTitles].map(titleKey).filter(Boolean));
+  const near = state.shorts.find((x) => x._id !== replaceId && keys.has(titleKey(x.title))
     && Math.abs(new Date(x.date) - new Date(s.date)) <= 3 * DAY);
   const clean = Object.fromEntries(Object.entries(s).filter(([, v]) => v != null && v !== ""));
   if (near && !replaceId) {
@@ -2993,6 +3004,14 @@ document.addEventListener("click", async (e) => {
         shortsState.edit = null; toast("Deleted"); return render();
       }
       case "shortMove": return moveToShorts(t.dataset.id);
+      case "shortMoveAll": {
+        const all = shortLookingMovies();
+        if (!confirm(`Move all ${all.length} to Shorts? They are removed from your movies. A short you already have (same title or original title, within 3 days) is filled in, not added twice.`)) return;
+        t.disabled = true;
+        for (const [i, m] of all.entries()) { t.textContent = `Moving ${i + 1} of ${all.length}…`; await moveToShorts(m.tmdbId, false); await new Promise((r) => setTimeout(r, 300)); }
+        toast(`${all.length} moved to Shorts`); return;
+      }
+      case "shortKeep": return updateDoc(ref("movie", "mine", t.dataset.id), { notShort: true });
       case "shortsImport": {
         const items = imp.shorts; imp.shorts = null;
         let n = 0;
@@ -3004,19 +3023,19 @@ document.addEventListener("click", async (e) => {
 });
 
 // A movie that is really a short: every viewing becomes a short, and the movie leaves your movie list
-async function moveToShorts(id) {
+async function moveToShorts(id, ask = true) {
   const m = get("movie", "mine", String(id)) || list("movie", "mine").find((x) => String(x.tmdbId) === String(id));
   if (!m) return;
-  if (!confirm(`Move ${m.title} to Shorts? It is removed from your movies, so it no longer counts in your movie statistics.`)) return;
+  if (ask && !confirm(`Move ${m.title} to Shorts? It is removed from your movies, so it no longer counts in your movie statistics.`)) return;
   const dates = (m.views?.length ? m.views : [lastView(m) || todayISO()]);
   const country = m.country ? shortCountry(m.country) : null;
   for (const date of dates) {
     await putShort({ title: m.title, date, runtime: m.runtime || null, year: yearNum(m) ? String(yearNum(m)) : null, country,
-      where: m.where || null, rating: m.myRating || null, note: m.note || null, comment: m.review || null, tmdbId: m.tmdbId });
+      where: m.where || null, rating: m.myRating || null, note: m.note || null, comment: m.review || null, tmdbId: m.tmdbId }, null, [m.originalTitle]);
   }
   await deleteDoc(ref("movie", "mine", m.tmdbId));
   if (state.open?.kind === "movie" && String(state.open.id) === String(m.tmdbId)) closeSheet();
-  toast(`${m.title} moved to Shorts`);
+  if (ask) toast(`${m.title} moved to Shorts`);
 }
 
 // ---------- Exports ----------
