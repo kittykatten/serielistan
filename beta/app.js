@@ -82,7 +82,7 @@ if (!configured) {
 }
 
 // Keep in step with VERSION in sw.js. Shown in the menu so you can check you have the latest.
-const APP_VERSION = "v1.4 beta (v69)";
+const APP_VERSION = "v1.4 beta (v70)";
 
 // Look for a new version on every start and when the app comes back to the foreground.
 // When a new service worker takes over, reload once so the new files are used.
@@ -727,6 +727,11 @@ async function migrate() {
       }
       await updateDoc(doc(db, "users", uid), { migratedSeries: true });
     } catch (err) { console.warn("Series move failed", err); }
+  }
+  // Places you renamed: "Nedladdad" is now "Plex"
+  const PLACE_RENAMES = { Nedladdad: "Plex" };
+  for (const m of list("movie", "mine").filter((x) => PLACE_RENAMES[x.where])) {
+    updateDoc(ref("movie", "mine", m.tmdbId), { where: PLACE_RENAMES[m.where] }).catch(() => {});
   }
   // Corrections you confirmed: viewing dates
   const VIEW_FIXES = { 680813: ["2021-02-06", "2022-02-06"] }; // Flee, seen twice
@@ -2410,6 +2415,7 @@ function topList(vs, keyFn, n = 5) {
   for (const v of vs) for (const k of [].concat(keyFn(v.m) || [])) if (k) c.set(k, (c.get(k) || 0) + 1);
   return [...c.entries()].sort((a, b) => b[1] - a[1] || String(a[0]).localeCompare(String(b[0]))).slice(0, n);
 }
+const OTHER_PLACES = ["other", "plex", "tv", "nedladdad"];
 const statsState = { year: new Date().getFullYear() }; // null = all years
 
 function renderStats() {
@@ -2477,12 +2483,17 @@ function renderStats() {
   // "Bio, Roy" is the cinema Roy; everything else (Netflix, Draken, Nedladdad …) is somewhere else
   const isCinema = (w) => /^bio\b/i.test(w || "");
   const cinemaRows = topList(vs.filter((v) => isCinema(v.m.where)), (m) => m.where.replace(/^bio,?\s*/i, "") || "Cinema", 50);
-  const otherRows = topList(vs.filter((v) => v.m.where && !isCinema(v.m.where)), (m) => m.where, 10);
-  const cinema = cinemaRows.reduce((sum, [, n]) => sum + n, 0);
+  // Other = not a cinema and not a streaming service: Other, Plex and TV
+  const isOtherPlace = (w) => OTHER_PLACES.includes((w || "").trim().toLowerCase());
+  const streamRows = topList(vs.filter((v) => v.m.where && !isCinema(v.m.where) && !isOtherPlace(v.m.where)), (m) => m.where, 20);
+  const otherRows = topList(vs.filter((v) => isOtherPlace(v.m.where)), (m) => m.where, 10);
+  const sum = (rows) => rows.reduce((t, [, n]) => t + n, 0);
+  const cinema = sum(cinemaRows), streaming = sum(streamRows), other = sum(otherRows);
   const withWhere = vs.filter((v) => v.m.where).length;
+  const pc = (n) => `${Math.round((n / withWhere) * 100)} %`;
   const where = `
-    ${withWhere ? `<p class="small">${Math.round((cinema / withWhere) * 100)} % at the cinema · ${withWhere - cinema} elsewhere <span class="muted">(${withWhere} of ${vs.length} have a place)</span></p>` : ""}
-    <div class="tops">${top("Cinemas", cinemaRows)}${top("Elsewhere", otherRows)}</div>`;
+    ${withWhere ? `<p class="small">${pc(cinema)} at the cinema · ${pc(streaming)} streaming · ${pc(other)} other <span class="muted">(${withWhere} of ${vs.length} have a place)</span></p>` : ""}
+    <div class="tops three">${top(`Cinemas · ${cinema}`, cinemaRows)}${top(`My streaming · ${streaming}`, streamRows)}${top(`Other · ${other}`, otherRows)}</div>`;
 
   // 7. Ratings
   const steps = [0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5];

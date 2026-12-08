@@ -1,7 +1,7 @@
 # Att göra längre fram
 
 ## Nästa version
-Allt nedan finns i v1.4 beta (v69), väntar på test och släpp:
+Allt nedan finns i v1.4 beta (v70), väntar på test och släpp:
 - Where did you watch it? som rullgardin med New place… (sparas direkt)
 - Mål: 50 filmer utan GFF + delmål (1 animerad, 1 dokumentär, 5 ej engelska, 2 på bio, 1 före 1983). Startsidan och Stats. Går att ändra under Stats → Edit goals.
 - Stats Per year: filmer och timmar per månad, med och utan GFF. Tabeller i hela timmar, stora rutor i timmar och minuter.
@@ -11,6 +11,9 @@ Allt nedan finns i v1.4 beta (v69), väntar på test och släpp:
 
 - New on your services visas i 7 dagar, försvinner när du öppnar filmen/serien, Dismiss på startsidan.
 - Export: varje exporterad visning markeras på filmen, så New aldrig upprepar eller missar något.
+
+- Stats, Where you watch: Cinemas / My streaming / Other (Other, Plex, TV). Nedladdad döpt om till Plex i alla sedda filmer.
+- Väntar på Kitty: ev. nya platser för Other-filmerna (Flygfilm, IPTV).
 
 ## Senare
 
