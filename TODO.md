@@ -3,9 +3,12 @@
 ## Nästa version
 - (I v1.3.1 beta, v64) Film, sedd: "Where did you watch it?" blir en riktig rullgardin (som de andra i appen) med dina tidigare platser i bokstavsordning, plus "New place…" sist som öppnar ett textfält. Platserna ändras inte, bara hur man väljer.
 
-- Mål (v1.4): huvudmålet är en film i veckan i snitt (52 per år), utan visningar som har GFF-note för samma år (t.ex. GFF2027#12).
-  Omvisningar räknas. Syns på startsidan och under Stats: "12 of 52 · 2 behind pace". Personligt mål, var och en sätter sitt.
-  Övriga sortmål: väntar på Kittys val.
+- Mål (v1.4), personliga, per år. GFF-visningar (note GFF<år>#…) räknas ALDRIG mot något mål.
+  Huvudmål: 50 filmer (GFF är två veckor). Visas "12 of 50 · 2 behind pace" på startsidan och under Stats.
+  Delmål: 1 animerad, 1 dokumentär, 5 som inte har engelska som originalspråk, 2 på bio (Where börjar med "Bio"), 1 släppt före 1983.
+  Omvisningar räknas.
+- Stats, tabellen Per year: tydliga rubriker och snitt per månad för både filmer och timmar, även för Excl. GFF.
+- Ny statistiksida för GFF (innehåll enligt förslag, väntar på Kittys svar).
 
 ## Senare
 - Film: export till Letterboxd så att dagboken där kan hållas uppdaterad.
