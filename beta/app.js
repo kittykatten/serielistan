@@ -82,7 +82,7 @@ if (!configured) {
 }
 
 // Keep in step with VERSION in sw.js. Shown in the menu so you can check you have the latest.
-const APP_VERSION = "v1.4 beta (v72)";
+const APP_VERSION = "v1.4 beta (v73)";
 
 // Look for a new version on every start and when the app comes back to the foreground.
 // When a new service worker takes over, reload once so the new files are used.
@@ -2483,6 +2483,16 @@ function renderStats() {
       }).join("")}</tr>`).join("")}
     </tbody></table>`;
 
+  // One year: movies per month as bars, January to December
+  let monthBars = "";
+  if (sel) {
+    const months = sel === now.getFullYear() ? now.getMonth() + 1 : 12;
+    const counts = MONTHS.map((_, i) => vs.filter((v) => v.month === i).length);
+    const max = Math.max(1, ...counts);
+    monthBars = `<section class="card stat"><h3>Per month ${sel} <span class="muted small">Average ${(vs.length / months).toFixed(1)} movies · ${fmtHm(hours(vs) / months)}</span></h3>
+      <div class="hist months">${MONTHS.map((mn, i) => `<div class="hcol${i >= months ? " future" : ""}"><div class="hbar" style="height:${Math.round((counts[i] / max) * 100)}%"><span>${counts[i] || ""}</span></div><div class="hlab">${mn}</div></div>`).join("")}</div></section>`;
+  }
+
   // 5. Top lists
   const top = (title, rows, fmt = (k) => esc(k)) => `
     <div class="toplist"><h4>${title}</h4>${rows.length ? `<ol>${rows.map(([k, n]) => `<li><span>${fmt(k)}</span><b>${n}</b></li>`).join("")}</ol>` : `<p class="muted small">No data yet</p>`}</div>`;
@@ -2530,14 +2540,15 @@ function renderStats() {
     </div>
     ${missingDetails > 50 ? `<div class="notice small">Hours, countries, genres and directors are missing for ${missingDetails} movies. Import the details file from Claude under <a href="#" data-action="menu">Settings → Import movies</a>.</div>` : ""}
     ${tiles}
+    ${monthBars}
     <section class="card stat"><h3>Goals ${goalYear} <button class="btn link small" data-action="goalsEdit">${statsState.editGoals ? "Done" : "Edit goals"}</button></h3>
       ${statsState.editGoals ? goalsForm() : goalsHtml(goalYear)}</section>
-    <section class="card stat"><h3>Per year</h3>
+    ${sel ? "" : `<section class="card stat"><h3>Per year</h3>
       <div class="scroll-x"><table class="yt"><thead>
         <tr><th>Year</th><th>Movies</th><th>per month</th><th>Hours</th><th>per month</th></tr></thead><tbody>${perYear}</tbody></table></div>
       <p class="muted small">Counted from 2020, when your sheet starts. Every viewing counts, also rewatches. "Per month" uses the months so far this year.</p>
     </section>
-    <section class="card stat"><h3>Month by month</h3>${grid}</section>
+    <section class="card stat"><h3>Month by month</h3>${grid}</section>`}
     <section class="card stat"><h3>Top lists ${sel ? sel : "· all years"}</h3>${tops}</section>
     <section class="card stat"><h3>Where you watch</h3>${where}</section>
     <section class="card stat"><h3>Ratings</h3>${ratings}</section>`;

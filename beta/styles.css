@@ -465,3 +465,6 @@ table.yt td { white-space: nowrap; }
 @media (max-width: 559px) { .tops.three { grid-template-columns: 1fr; } }
 /* No search on the statistics page */
 body[data-tab="stats"] #gsearchWrap, body[data-tab="stats"] [data-action="searchToggle"] { display: none !important; }
+.hist.months { height: 140px; margin-top: 22px; }
+.hist.months .hcol.future .hlab { opacity: 0.4; }
+.card.stat h3 .muted.small { font-weight: 400; margin-left: 6px; }
