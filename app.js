@@ -83,7 +83,7 @@ if (!configured) {
 }
 
 // Keep in step with VERSION in sw.js. Shown in the menu so you can check you have the latest.
-const APP_VERSION = "v1.4 (v83)";
+const APP_VERSION = "v1.4.1 (v84)";
 
 // Look for a new version on every start and when the app comes back to the foreground.
 // When a new service worker takes over, reload once so the new files are used.
@@ -408,7 +408,8 @@ const kwOf = (x) => new Set((x.keywords || []).map((k) => k.toLowerCase()));
 const gOf = (x) => new Set(x.genres || []);
 const any = (set, list) => list.some((v) => set.has(v));
 // Whodunit: a mystery where someone finds out who did it (Knives Out, Agatha Christie). Never horror.
-const isWhodunit = (g, k) => g.has("Mystery") && !g.has("Horror") && any(k, ["murder mystery", "whodunit", "detective", "amateur detective"]);
+// A mystery with a murder or detective, but not horror, and not a romance that only has a murder in it (Where the Crawdads Sing)
+const isWhodunit = (g, k) => g.has("Mystery") && !g.has("Horror") && !g.has("Romance") && any(k, ["murder mystery", "whodunit", "detective", "amateur detective"]);
 const MOODS = {
   // Feelgood: a light genre is required; a drama also needs a light tone; dark themes rule it out
   feelgood: { label: "Feelgood", test: (x, g, k) => {

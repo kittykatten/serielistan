@@ -1,8 +1,7 @@
 # Att göra längre fram
 
 ## Nästa version
-v1.4 (v83) släppt 8 dec 2026. I v1.4.1 beta (v84), bugfix:
-- Whodunit: romantiska filmer räknas inte (Where the Crawdads Sing, Decision to Leave föll bort).
+Inget just nu. v1.4.1 (v84) släppt 9 dec 2026.
 
 ## Senare
 
