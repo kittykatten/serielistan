@@ -54,6 +54,7 @@ const ICONS = {
   lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
   close: '<path d="M6 6l12 12M18 6 6 18"/>',
   ticket: '<path d="M3 8a2 2 0 0 0 2-2h14a2 2 0 0 0 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 0-2 2H5a2 2 0 0 0-2-2v-2a2 2 0 0 0 0-4z"/><path d="M14 6v12" stroke-dasharray="2 2"/>',
+  calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
   target: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>',
   download: '<path d="M12 3v12M7 10l5 5 5-5M4 20h16"/>',
   clap: '<path d="M3 10h18v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="m3 10 1.2-4.6a2 2 0 0 1 2.4-1.4l13 3.4-.6 2.6"/><path d="m8 4.6 2 3.6M13 5.9l2 3.6"/>',
@@ -83,7 +84,7 @@ if (!configured) {
 }
 
 // Keep in step with VERSION in sw.js. Shown in the menu so you can check you have the latest.
-const APP_VERSION = "v1.4.1 (v84)";
+const APP_VERSION = "v1.5 (v86)";
 
 // Look for a new version on every start and when the app comes back to the foreground.
 // When a new service worker takes over, reload once so the new files are used.
@@ -397,7 +398,7 @@ const languageName = (() => {
 })();
 // The year to show: the one from your Letterboxd export if there is one, else the first time it was shown.
 const yearShown = (x) => x.lbYear || x.year || "";
-const PERSONAL_FIELDS = ["status", "addedAt", "seenAt", "myRating", "review", "lbYear", "suggested", "importKey", "tags", "where", "note", "progress", "updatedAt", "exported", "newOn"];
+const PERSONAL_FIELDS = ["status", "addedAt", "seenAt", "myRating", "review", "lbYear", "suggested", "importKey", "tags", "where", "note", "progress", "updatedAt", "exported", "newOn", "plan", "planAt"];
 const SHARED_FIELDS = ["interest", "suggestedBy", "suggestedAt", "addedBy", "addedFor"];
 // Only the TMDB data of an item, without anyone's personal or shared fields.
 const baseData = (x) => Object.fromEntries(Object.entries(x).filter(([k]) => !PERSONAL_FIELDS.includes(k) && !SHARED_FIELDS.includes(k)));
@@ -530,7 +531,7 @@ const state = {
 };
 if (!["watchlist", "watching", "watched"].includes(state.tab.tv)) state.tab.tv = "watchlist";
 if (state.tab.movie === "gff") state.tab.movie = "stats";
-if (!["watchlist", "watched", "stats", "shorts"].includes(state.tab.movie)) state.tab.movie = "watchlist";
+if (!["watchlist", "watched", "stats", "shorts", "plan"].includes(state.tab.movie)) state.tab.movie = "watchlist";
 
 const list = (kind, scope) => state.data[kind][scope];
 const get = (kind, scope, id) => list(kind, scope).find((x) => String(x.tmdbId) === String(id));
@@ -979,9 +980,9 @@ function advance(kind, scope, id) {
 // Navigation: a side menu on wide screens, a bar at the bottom on phones. Same items, same icons.
 const TABS = {
   tv: [["watchlist", "list", "Watchlist"], ["watching", "play", "Watching"], ["watched", "check", "Watched"]],
-  movie: [["watchlist", "list", "Watchlist"], ["watched", "check", "Watched"], ["stats", "chart", "Statistics"], ["shorts", "clap", "Shorts"]],
+  movie: [["watchlist", "list", "Watchlist"], ["watched", "check", "Watched"], ["stats", "chart", "Statistics"], ["shorts", "clap", "Shorts"], ["plan", "calendar", "Plan"]],
 };
-const TAB_NAMES = { watchlist: "Watchlist", watching: "Watching", watched: "Watched", stats: "Statistics", shorts: "Shorts" };
+const TAB_NAMES = { watchlist: "Watchlist", watching: "Watching", watched: "Watched", stats: "Statistics", shorts: "Shorts", plan: "Plan" };
 const KIND_NAMES = { tv: "Series", movie: "Movies" };
 function renderShell() {
   $("#app").innerHTML = `
@@ -1050,6 +1051,7 @@ function moreSheetHtml() {
       <button class="nav" data-action="nav" data-kind="tv" data-tab="watching">${icon("play")}<span>Series I'm watching</span></button>
       <button class="nav" data-action="nav" data-kind="movie" data-tab="stats">${icon("chart")}<span>Movie statistics</span></button>
       <button class="nav" data-action="nav" data-kind="movie" data-tab="shorts">${icon("clap")}<span>Shorts</span></button>
+      <button class="nav" data-action="nav" data-kind="movie" data-tab="plan">${icon("calendar")}<span>Movie plan</span></button>
       <p class="muted small">Signed in as ${esc(myName() || "")}</p>
     </div>`;
 }
@@ -1080,7 +1082,7 @@ let heldRender = false;
 const dropdownOpen = () => {
   const a = document.activeElement;
   // also while you type a goal or pick an export date
-  return (a?.tagName === "SELECT" || a?.matches?.("[data-goal], input[type=date], [data-short]")) && !!$("#main")?.contains(a);
+  return (a?.tagName === "SELECT" || a?.matches?.("[data-goal], input[type=date], [data-short], #planQ")) && !!$("#main")?.contains(a);
 };
 // The same while a finger or mouse button is down: a button drawn again between press and release
 // never gets the click, so the menu felt dead while things were updated in the background.
@@ -1130,6 +1132,7 @@ function renderNow() {
   else if (tab === "watched") renderWatched(kind);
   else if (tab === "stats") renderStats();
   else if (tab === "shorts") renderShorts();
+  else if (tab === "plan") renderPlan();
   else renderWatchlist(kind);
   if (state.open) renderSheet();
   renderSettings();
@@ -1191,6 +1194,9 @@ function card(kind, x, scope, { skip = false, label = null } = {}) {
     pills.push(`<span class="pill later">Suggested</span>`);
   }
   if (scope === "mine" && x.rewatch) pills.push(`<span class="pill later">Watch again</span>`);
+  // Your own plan (private): shown on your cards, also in Our stuff
+  const pm = kind === "movie" ? get("movie", "mine", id) : null;
+  if (pm?.plan && !planSeen(pm)) pills.push(`<span class="pill later">${pm.plan === "someday" ? "Planned: Someday" : `Planned: ${planMonth(pm.plan)}${pm.plan.slice(0, 4) !== String(new Date().getFullYear()) ? ` ${pm.plan.slice(0, 4)}` : ""}`}</span>`);
   if (!label && scope === "mine" && x.status === "want" && myInterest(x) < 2) pills.push(`<span class="pill">${myInterest(x) === 1 ? "Maybe" : "No thanks"}</span>`);
   if (kind === "tv" && x.status === "want") {
     if (isLimited(x)) pills.push(`<span class="pill later">Limited series</span>`);
@@ -1407,6 +1413,7 @@ function doPick(kind, scope) {
   const c = pickCandidates(kind, scope);
   for (let i = c.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [c[i], c[j]] = [c[j], c[i]]; }
   if (scope === "ours") c.sort((a, b) => starCount(b) - starCount(a)); // Up next first
+  if (kind === "movie" && scope === "mine") { const k = planKey(); c.sort((a, b) => (b.plan === k) - (a.plan === k)); } // this month's plan first
   state.pick[kind].results = c.slice(0, 3).map((x) => x.tmdbId);
 }
 function renderPick(kind, scope) {
@@ -1438,7 +1445,7 @@ function renderPick(kind, scope) {
       ${scope === "mine" ? `<div class="chips"><button class="chip ${p.maybes ? "on" : ""}" data-action="pickToggle" data-k="maybes">Include maybes</button></div>` : ""}
       <p class="muted small">${svc ? `Only ${scope === "ours" ? "things on your shared services" : "things on your services"}.` : `<a href="#" data-action="menu">Pick your streaming services</a> to only get things you can watch.`}</p>
       <button class="btn primary wide" data-action="pick" data-scope="${scope}" ${n ? "" : "disabled"}>${icon("dice")} ${results.length ? "Pick again" : "Pick 3"}</button>
-      <p class="muted small">${n} ${n === 1 ? noun : K[kind].nouns} match${scope === "ours" && list(kind, "ours").some((x) => starCount(x)) ? " · Up next comes first" : ""}.${p.skipped.size ? ` ${p.skipped.size} not tonight (until 05:00) · <a href="#" data-action="unskip">bring back</a>` : ""}</p>
+      <p class="muted small">${n} ${n === 1 ? noun : K[kind].nouns} match${scope === "ours" && list(kind, "ours").some((x) => starCount(x)) ? " · Up next comes first" : ""}${kind === "movie" && scope === "mine" && pickCandidates(kind, scope).some((x) => x.plan === planKey()) ? ` · ${planMonth(planKey())}'s plan comes first` : ""}.${p.skipped.size ? ` ${p.skipped.size} not tonight (until 05:00) · <a href="#" data-action="unskip">bring back</a>` : ""}</p>
       ${results.length ? `<div class="list">${results.map((x) => card(kind, x, scope, { skip: true })).join("")}</div><p class="muted small">Tap ✕ for “not tonight”.</p>` : ""}
     </section>`;
 }
@@ -1451,6 +1458,8 @@ function renderHome() {
   const h = new Date().getHours();
   const greet = h < 5 ? "Good night" : h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
   const sections = [];
+  const plan = planHomeHtml();
+  if (plan.sec) sections.push(plan.sec);
 
   // Waiting for your vote
   const pend = KINDS.map((k) => [k, pendingVotes(k).length]).filter(([, n]) => n);
@@ -1513,6 +1522,7 @@ function renderHome() {
       <div><h1 class="hello">${greet}, ${esc(myName() || "")}</h1>
       <p class="muted">${new Date().toLocaleDateString("en-GB", { weekday: "long" })} ${fmtDate(Date.now())}</p></div>
     </div>
+    ${plan.ask}
     <div class="home-grid">${sections.join("")}</div>`;
 }
 
@@ -1747,6 +1757,7 @@ function openSheet(kind, id) {
   id = String(id);
   state.open = { kind, id };
   state.preview = null;
+  planState.pickFor = null;
   const mineNew = get(kind, "mine", id);
   if (mineNew?.newOn) updateDoc(ref(kind, "mine", id), { newOn: deleteField() }).catch(() => {}); // seen it: no longer new
   const o = kind === "tv" && get(kind, "ours", id);
@@ -1974,6 +1985,7 @@ function renderSheet() {
           </div>
         </div>
         ${myBlock}
+        ${kind === "movie" ? planSheetHtml(id) : ""}
         ${x.overview ? `<p class="overview">${esc(x.overview)}</p>` : `<p class="muted">No description available.</p>`}
         ${facts ? `<div class="facts small">${facts}</div>` : ""}
         <div class="links">${links.map(([href, label]) => `<a class="linkbtn" href="${esc(href)}" target="_blank" rel="noopener">${label} ↗</a>`).join("")}</div>
@@ -2699,7 +2711,13 @@ function goalsHtml(year) {
     listed = `<ol class="best goal-list">${hits.length ? hits.map((v) => `<li data-action="open" data-kind="movie" data-id="${v.m.tmdbId}"><span>${esc(v.m.title)} <span class="muted">${esc(yearShown(v.m))}</span></span><span class="muted small">${fmtDate(v.at)}</span></li>`).join("") : `<li class="muted small">None yet this year.</li>`}</ol>`;
   }
   return `<button class="goal-main ${open === "total" ? "open" : ""}" data-action="goalOpen" data-k="total"><b>${n}</b> of ${g.total} movies <span class="muted small">· not counting GFF</span></button>
-    <div class="bar big"><span style="width:${pct}%"></span></div>
+    ${(() => {
+      // Planned for this year but not seen yet: the light part of the bar
+      const yp = planned().filter((m) => m.plan.startsWith(`${year}-`) && !planSeen(m)).length;
+      const pp = Math.min(100 - pct, Math.round((yp / g.total) * 100));
+      return `<div class="bar big gplan"><span class="pl" style="width:${pct + pp}%"></span><span style="width:${pct}%"></span></div>
+    ${yp ? `<p class="plegend"><span>Dark: seen</span><span>Light: ${yp} planned, not seen yet</span></p>` : ""}`;
+    })()}
     <p class="small">${pace}</p>
     ${subs ? `<div class="goal-chips">${subs}</div>` : ""}${listed}`;
 }
@@ -2767,7 +2785,7 @@ function renderGff() {
 // A movie matched to the wrong TMDB title (often from the import): everything you added moves to the right one.
 const wrongState = { id: null, results: null };
 // Fields that are yours, not TMDB's. They follow the movie to the right title.
-const MOVE_MINE = ["notShort", "status", "addedAt", "seenAt", "myRating", "review", "tags", "where", "note", "views", "rewatch", "myInterest", "exported", "updatedAt"];
+const MOVE_MINE = ["notShort", "status", "addedAt", "seenAt", "myRating", "review", "tags", "where", "note", "views", "rewatch", "myInterest", "exported", "updatedAt", "plan", "planAt"];
 function wrongMovieHtml(m) {
   if (wrongState.id !== String(m.tmdbId)) return `<p class="small"><button class="btn link small" data-action="wrongOpen">Wrong movie?</button></p>`;
   const r = wrongState.results;
@@ -2941,6 +2959,300 @@ function renderShorts() {
       </tbody></table></div>` : `<p class="muted small">No shorts logged yet.</p>`}</details>
 `;
 }
+
+// ---------- Plan: which of your own movies you mean to see which month ----------
+// Private: the plan is stored on your own copy of each movie (users/{uid}/movies), as plan "2027-01" or "someday",
+// and planAt (when it was first planned). Shorts and series are not planned.
+const MONTHS_LONG = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const planKey = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+const planShift = (k, n) => planKey(new Date(+k.slice(0, 4), +k.slice(5) - 1 + n, 1));
+const planMonth = (k) => (k === "someday" ? "Someday" : MONTHS_LONG[+k.slice(5) - 1]);
+const planLabel = (k) => (k === "someday" ? "Someday" : `${planMonth(k)} ${k.slice(0, 4)}`);
+const planState = { year: null, month: null, q: "", local: [], tmdb: null, pickFor: null };
+const planned = () => list("movie", "mine").filter((m) => m.plan);
+const planItems = (k) => planned().filter((m) => m.plan === k).sort((a, b) => (a.planAt || 0) - (b.planAt || 0) || titleOf(a).localeCompare(titleOf(b), "sv"));
+// Seen for the plan: seen after it was planned (a movie you plan to see again counts when you see it again).
+// The viewing day counts in full, so a movie planned and seen the same day is seen.
+const planSeenAt = (m) => {
+  if (m.status !== "seen") return null;
+  const last = lastView(m);
+  const at = last ? new Date(last + "T23:59:59").getTime() : m.seenAt || 0;
+  return !m.planAt || at >= m.planAt ? (last ? new Date(last + "T12:00:00").getTime() : m.seenAt || null) : null;
+};
+const planSeen = (m) => planSeenAt(m) !== null;
+const planMins = (ms) => ms.reduce((t, m) => t + (Number(m.runtime) || 0), 0);
+// How many movies you usually see in a month: the last 12 months
+const planPace = () => { const from = Date.now() - 365 * DAY; return viewings().filter((v) => v.at && v.at >= from).length / 12; };
+// Yellow: more than you usually see in a month. Red: a lot more.
+function planLoad(k) {
+  if (k === "someday" || k < planKey()) return null;
+  const pace = planPace(), n = planItems(k).length;
+  if (!pace || !n) return null;
+  return n > pace * 1.6 ? "red" : n > pace * 1.2 ? "yellow" : null;
+}
+const LOAD_COL = { yellow: "#f6d55c", red: "#ff6b5b" };
+const loadDot = (k) => { const l = planLoad(k); return l ? `<span class="pload" style="background:${LOAD_COL[l]}" title="More than you usually watch in a month (about ${Math.round(planPace())})"></span>` : ""; };
+const planWhere = (m) => { const svc = ourServices(); const s = (m.providers?.stream || []).filter((p) => svc?.has(p.id)); return (s.length ? s : m.providers?.stream || []).slice(0, 2).map((p) => p.name).join(", "); };
+
+async function setPlan(id, key) {
+  id = String(id);
+  const m = myMovie(id);
+  try {
+    if (!m) {
+      if (!key) return;
+      const ours = get("movie", "ours", id);
+      const data = String(state.preview?.tmdbId) === id ? state.preview : ours || (await K.movie.fetch(id));
+      await setDoc(ref("movie", "mine", id), { ...baseData(data), status: "want", addedAt: Date.now(), plan: key, planAt: Date.now() });
+      checkOverlapAfterAdd("movie", id, data);
+      return toast(`${titleOf(data)} added to your watchlist and planned for ${planLabel(key)}`);
+    }
+    if (!key) { await save("movie", "mine", id, { plan: deleteField(), planAt: deleteField() }); return toast(`${titleOf(m)} removed from the plan`); }
+    if (m.plan === key) return;
+    // Moving keeps the day it was first planned, so a viewing in between still counts
+    await save("movie", "mine", id, { plan: key, planAt: m.plan ? m.planAt || Date.now() : Date.now() });
+    toast(`${titleOf(m)} planned for ${planLabel(key)}`);
+  } catch (err) { toast("Could not save the plan: " + err.message); }
+}
+
+function renderPlan() {
+  const main = $("#main");
+  main.dataset.view = "plan";
+  if (planState.month) return renderPlanMonth(main);
+  const now = planKey();
+  const Y = planState.year || new Date().getFullYear();
+  const keys = MONTHS_LONG.map((_, i) => `${Y}-${String(i + 1).padStart(2, "0")}`);
+  const inYear = keys.flatMap(planItems), some = planItems("someday");
+  const unseen = inYear.filter((m) => !planSeen(m));
+  const mon = (k) => {
+    const items = planItems(k);
+    const cls = k === "someday" ? "some" : k === now ? "now" : k < now ? "past" : "";
+    return `<div class="mon ${cls}" data-action="planOpen" data-k="${k}" data-drop="${k}" role="button" tabindex="0">
+      <h3>${planMonth(k)}<small>${items.length ? `${items.length} ${items.length === 1 ? "movie" : "movies"}${planMins(items) ? ` · ${fmtDuration(planMins(items))}` : ""}` : ""}${loadDot(k)}</small></h3>
+      ${items.length ? `<ul>${items.map((m) => `<li data-pdrag="${m.tmdbId}"><span class="pdot ${planSeen(m) ? "seen" : ""}"></span><span class="pt">${esc(titleOf(m))}</span></li>`).join("")}</ul>` : `<span class="muted small">Nothing planned</span>`}
+    </div>`;
+  };
+  main.innerHTML = `${pageH1("Movies · Plan")}
+    <div class="yrow"><button class="btn" data-action="planYear" data-y="${Y - 1}" aria-label="Previous year">←</button><h2>${Y}</h2><button class="btn" data-action="planYear" data-y="${Y + 1}" aria-label="Next year">→</button></div>
+    <div class="tiles">
+      <div class="tile"><div class="v">${inYear.length}</div><div class="l">movies planned ${Y}</div></div>
+      <div class="tile"><div class="v">${fmtDuration(planMins(unseen)) || "0 min"}</div><div class="l">left to watch</div></div>
+      <div class="tile"><div class="v">${inYear.length - unseen.length}</div><div class="l">of them seen</div></div>
+      <div class="tile"><div class="v">${some.length}</div><div class="l">on Someday</div></div>
+    </div>
+    <div class="plegend"><span><span class="pdot"></span> not seen</span><span><span class="pdot seen"></span> seen</span><span><span class="pload" style="background:${LOAD_COL.yellow}"></span> more than you usually watch in a month</span></div>
+    <div class="pgrid">${keys.map(mon).join("")}${mon("someday")}</div>
+    <p class="muted small">Drag a movie to another month (on a phone: hold it a moment, then drag). Tap a month to open it.</p>`;
+}
+
+function renderPlanMonth(main) {
+  const k = planState.month, now = planKey();
+  const items = planItems(k), seen = items.filter(planSeen), left = items.filter((m) => !planSeen(m));
+  const daysLeft = k === now ? Math.ceil((new Date(+k.slice(0, 4), +k.slice(5), 1) - Date.now()) / DAY) : null;
+  const next = k === "someday" ? now : k < now ? now : planShift(k, 1);
+  const nav = k === "someday" ? `<h2>Someday</h2>`
+    : `<button class="btn" data-action="planOpen" data-k="${planShift(k, -1)}" aria-label="Previous month">←</button><h2>${planLabel(k)}</h2><button class="btn" data-action="planOpen" data-k="${planShift(k, 1)}" aria-label="Next month">→</button>`;
+  main.innerHTML = `${pageH1("Movies · Plan")}
+    <button class="btn small" data-action="planBack">← Whole year</button>
+    <div class="yrow">${nav}</div>
+    <div class="tiles">
+      <div class="tile"><div class="v">${items.length}</div><div class="l">${items.length === 1 ? "movie" : "movies"} planned</div></div>
+      <div class="tile"><div class="v">${seen.length} of ${items.length}</div><div class="l">seen</div></div>
+      <div class="tile"><div class="v">${fmtDuration(planMins(left)) || "0 min"}</div><div class="l">left to watch</div></div>
+      ${daysLeft !== null ? `<div class="tile"><div class="v">${daysLeft} ${daysLeft === 1 ? "day" : "days"}</div><div class="l">left of ${planMonth(k)}</div></div>` : `<div class="tile"><div class="v">${loadDot(k) || "–"}</div><div class="l">${planLoad(k) ? "more than you usually watch" : "load"}</div></div>`}
+    </div>
+    ${items.length ? `<div class="bar big"><span style="width:${Math.round((seen.length / items.length) * 100)}%"></span></div>` : ""}
+    <div class="pq"><input id="planQ" type="search" placeholder="Add to plan: search your watchlist or TMDB…" autocomplete="off" value="${esc(planState.q)}"><div id="planRes">${planResultsHtml()}</div></div>
+    ${items.length ? items.map((m) => {
+      const s = planSeenAt(m);
+      return `<div class="pitem ${s ? "seen" : ""}" data-action="open" data-kind="movie" data-id="${m.tmdbId}">
+        <div class="mini">${m.poster ? `<img loading="lazy" src="${img(m.poster, "w92")}" alt="">` : ""}</div>
+        <div class="pinfo"><div class="t">${esc(titleOf(m))}</div><div class="m">${esc([yearShown(m), m.runtime && fmtDuration(m.runtime), planWhere(m)].filter(Boolean).join(" · "))}</div>
+        ${s ? `<div class="m good">Seen ${fmtDate(s)}</div>` : ""}</div>
+        ${s ? "" : `<div class="acts"><button class="btn link small" data-action="planMove" data-id="${m.tmdbId}" data-k="${next}">${k === "someday" || k < now ? `To ${planMonth(now)}` : "Next month"} →</button><button class="btn link small" data-action="planRemove" data-id="${m.tmdbId}">Remove</button></div>`}
+      </div>`;
+    }).join("") : `<p class="muted">Nothing planned for ${planLabel(k)} yet. Search above, or use <b>Add to plan</b> on a movie.</p>`}`;
+}
+
+// Search when adding to a month: your watchlist first, then TMDB
+let planTimer = null;
+function planSearch(q) {
+  planState.q = q;
+  const n = normTitle(q.trim());
+  planState.local = n ? list("movie", "mine").filter((m) => m.plan !== planState.month && (m.status === "want" || m.rewatch) && normTitle(`${titleOf(m)} ${m.originalTitle || ""}`).includes(n)).slice(0, 6) : [];
+  planState.tmdb = null;
+  clearTimeout(planTimer);
+  if (q.trim().length >= 2) planTimer = setTimeout(async () => {
+    try {
+      const r = await tmdb("/search/movie", { query: q.trim() });
+      if (planState.q !== q) return;
+      planState.tmdb = (r.results || []).filter((x) => !planState.local.some((m) => m.tmdbId === x.id)).slice(0, 6);
+    } catch { planState.tmdb = []; }
+    const box = $("#planRes"); if (box) box.innerHTML = planResultsHtml();
+  }, 350);
+  const box = $("#planRes"); if (box) box.innerHTML = planResultsHtml();
+}
+function planResultsHtml() {
+  if (!planState.q.trim()) return "";
+  const row = (id, title, meta, poster, where) => `<li><span class="mini">${poster ? `<img src="${img(poster, "w92")}" alt="">` : ""}</span><span class="pinfo"><b>${esc(title)}</b> <span class="muted small">${esc(meta)}</span>${where ? `<br><span class="muted small">${esc(where)}</span>` : ""}</span><button class="btn small" data-action="planAdd" data-id="${id}">＋ Add</button></li>`;
+  const local = planState.local.map((m) => row(m.tmdbId, titleOf(m), [yearShown(m), m.runtime && fmtDuration(m.runtime)].filter(Boolean).join(" · "), m.poster, m.plan ? `Now in ${planLabel(m.plan)}` : "On your watchlist"));
+  const web = (planState.tmdb || []).map((r) => row(r.id, r.title, (r.release_date || "").slice(0, 4), r.poster_path, myMovie(r.id) ? (myMovie(r.id).status === "seen" ? "You have seen it" : "") : "Not on your watchlist: it is added"));
+  return `<ul class="pres">${local.join("")}${planState.tmdb === null && planState.q.trim().length >= 2 ? `<li class="muted small">Searching TMDB…</li>` : web.join("")}${!local.length && planState.tmdb && !web.length ? `<li class="muted small">Nothing found</li>` : ""}</ul>`;
+}
+document.addEventListener("input", (e) => { if (e.target.id === "planQ") planSearch(e.target.value); });
+
+// The plan on a movie's sheet
+function planSheetHtml(id) {
+  const m = myMovie(id);
+  if (m && m.runtime && m.runtime <= SHORT_MAX && !m.notShort) return "";
+  const cur = m?.plan;
+  const now = planKey();
+  if (cur && planState.pickFor !== id) {
+    return `<div class="pbox"><b>Planned: ${planLabel(cur)}</b>${m && planSeen(m) ? ` <span class="good small">· seen</span>` : ""}
+      <span class="pbtns"><button class="btn link small" data-action="planPick" data-id="${id}">Change</button><button class="btn link small" data-action="planRemove" data-id="${id}">Remove from plan</button></span></div>`;
+  }
+  if (planState.pickFor !== id) return `<button class="btn wide" data-action="planPick" data-id="${id}">${icon("calendar", 18)} Add to plan</button>`;
+  const ks = Array.from({ length: 12 }, (_, i) => planShift(now, i));
+  return `<div class="pbox open"><div class="prow"><b>${cur ? "Move to" : "Add to plan"}</b><span class="muted small">${ks[0].slice(0, 4)}${ks[11].slice(0, 4) !== ks[0].slice(0, 4) ? ` · ${ks[11].slice(0, 4)}` : ""}</span></div>
+    <div class="mpick">${ks.map((k) => `<button class="${cur === k ? "on" : ""}" data-action="planSet" data-id="${id}" data-k="${k}" title="${planLabel(k)}">${planMonth(k).slice(0, 3)}${k.slice(0, 4) !== now.slice(0, 4) ? `<small>${k.slice(2, 4)}</small>` : ""}</button>`).join("")}</div>
+    <button class="btn wide ${cur === "someday" ? "on" : ""}" data-action="planSet" data-id="${id}" data-k="someday">Someday</button>
+    <button class="btn link small" data-action="planPickClose">Cancel</button>
+    ${m ? "" : `<p class="muted small">It is also added to your watchlist.</p>`}</div>`;
+}
+
+// Home: this month's plan, and the question about last month's leftovers
+const planAskKey = () => `plan-asked-${planKey()}`;
+const planLeftovers = () => planned().filter((m) => m.plan !== "someday" && m.plan < planKey() && !planSeen(m));
+function planHomeHtml() {
+  const k = planKey(), items = planItems(k);
+  let ask = "";
+  const old = planLeftovers();
+  let asked = false; try { asked = !!localStorage.getItem(planAskKey()); } catch {}
+  if (old.length && !asked) {
+    const from = [...new Set(old.map((m) => m.plan))].sort();
+    const fromText = from.length === 1 ? `${planMonth(from[0])}'s plan` : "earlier months' plans";
+    ask = `<div class="notice small pask"><b>${old.length} ${old.length === 1 ? "movie" : "movies"} from ${fromText} ${old.length === 1 ? "was" : "were"} not seen.</b> Move ${old.length === 1 ? "it" : "them"} to ${planMonth(k)}?
+      <span class="pbtns"><button class="btn small primary" data-action="planMoveOld">Move ${old.length === 1 ? "" : "all "}to ${planMonth(k)}</button><button class="btn small" data-action="planChoose" data-k="${from[from.length - 1]}">Choose…</button><button class="btn small" data-action="planLeave">Leave</button></span></div>`;
+  }
+  if (!items.length) return { ask, sec: "" };
+  const seen = items.filter(planSeen), left = items.filter((m) => !planSeen(m));
+  const daysLeft = Math.ceil((new Date(+k.slice(0, 4), +k.slice(5), 1) - Date.now()) / DAY);
+  const sec = `<section class="hsec">
+    <h2>${icon("calendar", 18)} ${planMonth(k)}'s plan <button class="btn link small" data-action="planGo" data-k="${k}">Open plan</button></h2>
+    <p class="pnum"><b>${seen.length}</b> of ${items.length} seen <span class="muted small">· ${daysLeft} ${daysLeft === 1 ? "day" : "days"} left</span></p>
+    <div class="bar big"><span style="width:${Math.round((seen.length / items.length) * 100)}%"></span></div>
+    ${left.length ? `<ul class="hlist">${left.map((m) => `<li data-action="open" data-kind="movie" data-id="${m.tmdbId}"><b>${esc(titleOf(m))}</b> <span class="muted">${esc([m.runtime && fmtDuration(m.runtime), planWhere(m)].filter(Boolean).join(" · "))}</span></li>`).join("")}</ul>` : `<p class="good small">All seen!</p>`}
+  </section>`;
+  return { ask, sec };
+}
+
+document.addEventListener("click", async (e) => {
+  const t = e.target.closest("[data-action^='plan']");
+  if (!t || t.dataset.action === "planOpen" && planDrag.justDropped) return;
+  const a = t.dataset.action, id = t.dataset.id, k = t.dataset.k;
+  switch (a) {
+    case "planYear": planState.year = Number(t.dataset.y); return render();
+    case "planOpen": planState.month = k; planState.q = ""; planState.local = []; planState.tmdb = null; window.scrollTo(0, 0); return render();
+    case "planBack": planState.year = planState.month && planState.month !== "someday" ? +planState.month.slice(0, 4) : planState.year; planState.month = null; window.scrollTo(0, 0); return render();
+    case "planGo": case "planChoose":
+      if (a === "planChoose") { try { localStorage.setItem(planAskKey(), "1"); } catch {} }
+      state.mode = "movie"; localStorage.setItem("mode", "movie"); state.view = "list"; state.tab.movie = "plan"; localStorage.setItem("tab-movie", "plan");
+      clearSearch(); planState.month = k; planState.q = ""; window.scrollTo(0, 0); return render();
+    case "planMove": e.stopPropagation(); return setPlan(id, k);
+    case "planRemove": e.stopPropagation(); return setPlan(id, null);
+    case "planAdd": {
+      const key = planState.month;
+      planState.q = ""; planState.local = []; planState.tmdb = null;
+      const q = $("#planQ"); if (q) q.value = "";
+      await setPlan(id, key);
+      return render();
+    }
+    case "planPick": planState.pickFor = id; return render();
+    case "planPickClose": planState.pickFor = null; return render();
+    case "planSet": planState.pickFor = null; await setPlan(id, k); return render();
+    case "planMoveOld": {
+      const old = planLeftovers(), to = planKey();
+      try { localStorage.setItem(planAskKey(), "1"); } catch {}
+      await Promise.all(old.map((m) => save("movie", "mine", m.tmdbId, { plan: to })));
+      toast(`${old.length} ${old.length === 1 ? "movie" : "movies"} moved to ${planLabel(to)}`);
+      return render();
+    }
+    case "planLeave": try { localStorage.setItem(planAskKey(), "1"); } catch {} return render();
+  }
+});
+
+// Drag and drop between months in the year view. Mouse: press and move. Touch: hold a moment, then drag
+// (a quick swipe still scrolls the page). A copy of the title follows the finger; the month under it lights up.
+const planDrag = { id: null, ghost: null, over: null, timer: null, start: null, active: false, justDropped: false, scroll: null };
+function planDragStart(li, x, y) {
+  planDrag.active = true;
+  li.classList.add("dragging");
+  const g = document.createElement("div");
+  g.className = "pghost"; g.textContent = li.textContent.trim();
+  document.body.appendChild(g); planDrag.ghost = g;
+  document.body.classList.add("pdragging");
+  if (navigator.vibrate) try { navigator.vibrate(15); } catch {}
+  planDragMove(x, y);
+}
+function planDragMove(x, y) {
+  const g = planDrag.ghost; if (!g) return;
+  g.style.left = x + "px"; g.style.top = y + "px";
+  g.hidden = true; const el = document.elementFromPoint(x, y); g.hidden = false;
+  const card = el?.closest?.("[data-drop]");
+  if (planDrag.over !== card) { planDrag.over?.classList.remove("over"); card?.classList.add("over"); planDrag.over = card; }
+  // Scroll the page when you drag near the top or bottom edge
+  const edge = 70, h = window.innerHeight;
+  const v = y < edge ? -Math.ceil((edge - y) / 6) : y > h - edge ? Math.ceil((y - (h - edge)) / 6) : 0;
+  clearInterval(planDrag.scroll); planDrag.scroll = v ? setInterval(() => { window.scrollBy(0, v); }, 16) : null;
+}
+function planDragEnd(drop) {
+  clearTimeout(planDrag.timer); clearInterval(planDrag.scroll);
+  const { id, over, active } = planDrag;
+  planDrag.ghost?.remove();
+  document.querySelectorAll("[data-pdrag].dragging").forEach((e) => e.classList.remove("dragging"));
+  over?.classList.remove("over");
+  document.body.classList.remove("pdragging");
+  Object.assign(planDrag, { id: null, ghost: null, over: null, timer: null, start: null, active: false, scroll: null });
+  if (!active) return;
+  // The click that follows a drop must not open the month
+  planDrag.justDropped = true; setTimeout(() => { planDrag.justDropped = false; }, 350);
+  if (drop && over && id) {
+    const m = myMovie(id);
+    if (m && m.plan !== over.dataset.drop) setPlan(id, over.dataset.drop);
+  }
+}
+document.addEventListener("pointerdown", (e) => {
+  if (e.pointerType !== "mouse" || e.button !== 0) return;
+  const li = e.target.closest?.("[data-pdrag]"); if (!li) return;
+  e.preventDefault(); // no text selection while dragging
+  planDrag.id = li.dataset.pdrag; planDrag.start = [e.clientX, e.clientY];
+  const move = (ev) => {
+    if (!planDrag.active) { if (Math.hypot(ev.clientX - planDrag.start[0], ev.clientY - planDrag.start[1]) < 6) return; planDragStart(li, ev.clientX, ev.clientY); }
+    planDragMove(ev.clientX, ev.clientY);
+  };
+  const up = () => { document.removeEventListener("pointermove", move); document.removeEventListener("pointerup", up); planDragEnd(true); };
+  document.addEventListener("pointermove", move); document.addEventListener("pointerup", up);
+});
+document.addEventListener("touchstart", (e) => {
+  const li = e.target.closest?.("[data-pdrag]"); if (!li || e.touches.length > 1) return;
+  const p = e.touches[0];
+  planDrag.id = li.dataset.pdrag; planDrag.start = [p.clientX, p.clientY];
+  planDrag.timer = setTimeout(() => planDragStart(li, planDrag.start[0], planDrag.start[1]), 350);
+}, { passive: true });
+document.addEventListener("touchmove", (e) => {
+  if (!planDrag.id) return;
+  const p = e.touches[0];
+  if (!planDrag.active) {
+    // Moved before the hold was done: it is a scroll, not a drag
+    if (Math.hypot(p.clientX - planDrag.start[0], p.clientY - planDrag.start[1]) > 8) { clearTimeout(planDrag.timer); planDrag.id = null; }
+    return;
+  }
+  e.preventDefault();
+  planDrag.start = [p.clientX, p.clientY];
+  planDragMove(p.clientX, p.clientY);
+}, { passive: false });
+document.addEventListener("touchend", (e) => { if (planDrag.active) e.preventDefault(); if (planDrag.id) planDragEnd(true); }, { passive: false });
+document.addEventListener("touchcancel", () => { if (planDrag.id) planDragEnd(false); });
+document.addEventListener("contextmenu", (e) => { if (e.target.closest?.("[data-pdrag]")) e.preventDefault(); });
 
 function readShortForm() {
   const v = (id) => ($("#" + id)?.value || "").trim();

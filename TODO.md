@@ -1,13 +1,7 @@
 # Att göra längre fram
 
 ## Nästa version
-v1.5 (v86), i betan:
-- Plan för egna filmer: ny flik Plan under Movies (årsvy med månader + Someday, dra filmer mellan månader, månadsvy med sök och Next month/Remove)
-- Add to plan på filmkortet
-- Hemsidan: månadens plan, och fråga om att flytta osedda filmer från förra månaden
-- Målstapeln: ljus del = planerat men inte sett
-- Help me pick (Just me): månadens plan först
-- Planned-etikett på filmkorten (t.ex. "Planned: December", "Planned: Feb 2027", "Planned: Someday")
+Inget just nu. v1.5 (v86) släppt 13 dec 2026.
 
 ## Senare
 
