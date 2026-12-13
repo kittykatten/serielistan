@@ -84,7 +84,7 @@ if (!configured) {
 }
 
 // Keep in step with VERSION in sw.js. Shown in the menu so you can check you have the latest.
-const APP_VERSION = "v1.5 beta (v85)";
+const APP_VERSION = "v1.5 beta (v86)";
 
 // Look for a new version on every start and when the app comes back to the foreground.
 // When a new service worker takes over, reload once so the new files are used.
@@ -1194,6 +1194,9 @@ function card(kind, x, scope, { skip = false, label = null } = {}) {
     pills.push(`<span class="pill later">Suggested</span>`);
   }
   if (scope === "mine" && x.rewatch) pills.push(`<span class="pill later">Watch again</span>`);
+  // Your own plan (private): shown on your cards, also in Our stuff
+  const pm = kind === "movie" ? get("movie", "mine", id) : null;
+  if (pm?.plan && !planSeen(pm)) pills.push(`<span class="pill later">${pm.plan === "someday" ? "Planned: Someday" : `Planned: ${planMonth(pm.plan)}${pm.plan.slice(0, 4) !== String(new Date().getFullYear()) ? ` ${pm.plan.slice(0, 4)}` : ""}`}</span>`);
   if (!label && scope === "mine" && x.status === "want" && myInterest(x) < 2) pills.push(`<span class="pill">${myInterest(x) === 1 ? "Maybe" : "No thanks"}</span>`);
   if (kind === "tv" && x.status === "want") {
     if (isLimited(x)) pills.push(`<span class="pill later">Limited series</span>`);
@@ -1443,7 +1446,7 @@ function renderPick(kind, scope) {
       <p class="muted small">${svc ? `Only ${scope === "ours" ? "things on your shared services" : "things on your services"}.` : `<a href="#" data-action="menu">Pick your streaming services</a> to only get things you can watch.`}</p>
       <button class="btn primary wide" data-action="pick" data-scope="${scope}" ${n ? "" : "disabled"}>${icon("dice")} ${results.length ? "Pick again" : "Pick 3"}</button>
       <p class="muted small">${n} ${n === 1 ? noun : K[kind].nouns} match${scope === "ours" && list(kind, "ours").some((x) => starCount(x)) ? " · Up next comes first" : ""}${kind === "movie" && scope === "mine" && pickCandidates(kind, scope).some((x) => x.plan === planKey()) ? ` · ${planMonth(planKey())}'s plan comes first` : ""}.${p.skipped.size ? ` ${p.skipped.size} not tonight (until 05:00) · <a href="#" data-action="unskip">bring back</a>` : ""}</p>
-      ${results.length ? `<div class="list">${results.map((x) => card(kind, x, scope, { skip: true, label: kind === "movie" && scope === "mine" && x.plan === planKey() ? `In ${planMonth(x.plan)}'s plan` : null })).join("")}</div><p class="muted small">Tap ✕ for “not tonight”.</p>` : ""}
+      ${results.length ? `<div class="list">${results.map((x) => card(kind, x, scope, { skip: true })).join("")}</div><p class="muted small">Tap ✕ for “not tonight”.</p>` : ""}
     </section>`;
 }
 
