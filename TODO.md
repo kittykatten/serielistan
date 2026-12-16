@@ -1,7 +1,7 @@
 # Att göra längre fram
 
 ## Nästa version
-Inget just nu. v1.5 (v86) släppt 13 dec 2026.
+- Serier i Our stuff på Want: när Our stuff byts till Watching ska avsnitt som redan är markerade på min egen kopia följa med (som "We're already watching this together" gör). Och om jag markerar ett avsnitt på en serie som står på Want i Our stuff: fråga "Watching together or just you?" i stället för att gissa. (Pluribus visades som Just me.)
 
 ## Senare
 
