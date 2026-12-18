@@ -3,11 +3,10 @@
 ## Nästa version
 - Serier i Our stuff på Want: när Our stuff byts till Watching ska avsnitt som redan är markerade på min egen kopia följa med (som "We're already watching this together" gör). Och om jag markerar ett avsnitt på en serie som står på Want i Our stuff: fråga "Watching together or just you?" i stället för att gissa. (Pluribus visades som Just me.)
 
-## GFF-planeraren (skiss finns, inget byggt)
-- Egen sida i appen: Festival-grupp med Films och Schedule, väljare per år (GFF 2027, 2028 …), äldre år som arkiv.
-- Lås schemat när det är klart: låst = inga byten, förslag eller prio syns. Jerry ser bara det senast låsta schemat.
+## GFF-planeraren (i betan, v87)
+- Programmet hämtas varje timme av en GitHub Action till gff/<år>.json. Nästa år: lägg en rad i gff/festivals.json.
 - Återkom till: dagens schema överst på Home under festivalen, för oss båda (tid att gå hemifrån).
-- Hämta programmet: fil från Claude eller knapp i appen via mellanserver (beslut väntar).
+- Export till Google Sheets (format inte bestämt).
 
 ## Senare
 
