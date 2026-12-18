@@ -1,0 +1,36 @@
+# Fetches the Göteborg Film Festival program into gff/<year>.json (see tools/gff_fetch.py).
+# A commit is made only when the program has changed.
+name: GFF program
+
+on:
+  schedule:
+    - cron: "17 * * 12,1,2 *"     # every hour, December–February
+    - cron: "17 6 * 3-11 *"       # once a day the rest of the year
+    - cron: "*/15 11-14 6 1 *"    # 6 January, release day: every 15 minutes 12:00–15:59 Swedish time
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+concurrency:
+  group: gff-program
+  cancel-in-progress: false
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch the program
+        run: python3 tools/gff_fetch.py
+      - name: Save if anything changed
+        run: |
+          if [ -n "$(git status --porcelain gff)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add gff
+            git commit -m "GFF program updated"
+            git pull --rebase
+            git push
+          fi
