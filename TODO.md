@@ -7,6 +7,8 @@
 - Programmet hämtas varje timme av en GitHub Action till gff/<år>.json. Nästa år: lägg en rad i gff/festivals.json.
 - Återkom till: dagens schema överst på Home under festivalen, för oss båda (tid att gå hemifrån).
 - Export till Google Sheets (format inte bestämt).
+- Före GFF 2028: kolla att Actionen fortfarande körs (GitHub pausar schemat efter 60 dagar utan commits).
+- Kolla när GFF släppt mer: att det syns i appen, att onlinevisningar känns igen och att alla filmer matchats mot TMDB.
 
 ## Senare
 
