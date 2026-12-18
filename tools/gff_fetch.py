@@ -60,7 +60,11 @@ def split_desc(desc):
     tag = text(m.group(1) or m.group(2) or m.group(3) or "").strip() if m else ""
     rest = desc[m.end():] if m else desc
     syn = re.sub(r"[ \t]+", " ", text(rest.replace("**", ""))).strip()
-    syn = re.sub(r"\n\s*\n+", "\n\n", syn)
+    syn = re.sub(r"\*\s*-\s*([^*\n]+?)\s*\*", r"- \1", syn)  # *- Name* → - Name
+    syn = re.sub(r"\n*(#+ [^\n]*)\n*", r"\n\n\1\n", syn)  # headings start a paragraph
+    syn = re.sub(r"(?:\n\s*-\s*)+$", "", syn.strip())  # a lone dash at the end
+    syn = re.sub(r"[ \t]*\n[ \t]*", "\n", syn)
+    syn = re.sub(r"\n\s*\n+", "\n\n", syn).strip()
     return tag, syn
 
 

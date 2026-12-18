@@ -84,7 +84,7 @@ if (!configured) {
 }
 
 // Keep in step with VERSION in sw.js. Shown in the menu so you can check you have the latest.
-const APP_VERSION = "v1.5 beta (v86)";
+const APP_VERSION = "v1.6 beta (v87)";
 
 // Look for a new version on every start and when the app comes back to the foreground.
 // When a new service worker takes over, reload once so the new files are used.
@@ -597,6 +597,7 @@ onAuthStateChanged(auth, async (user) => {
     return renderNoAccess(err);
   }
   startListening();
+  festInit();
 });
 
 function renderLogin(error = "") {
@@ -1024,6 +1025,7 @@ function navHtml() {
     <button class="nav ${state.view === "pick" ? "on" : ""}" data-action="navPick">${icon("dice")}<span>Help me pick</span></button>
     ${KINDS.map((kind) => `<div class="grp">${icon(kind === "tv" ? "tv" : "film", 14)}${KIND_NAMES[kind]}</div>
       ${TABS[kind].map(([tab, ic, label]) => item(kind, tab, ic, label)).join("")}`).join("")}
+    ${festNavHtml()}
     <div class="side-fill"></div>`;
 }
 function tabbarHtml() {
@@ -1052,6 +1054,7 @@ function moreSheetHtml() {
       <button class="nav" data-action="nav" data-kind="movie" data-tab="stats">${icon("chart")}<span>Movie statistics</span></button>
       <button class="nav" data-action="nav" data-kind="movie" data-tab="shorts">${icon("clap")}<span>Shorts</span></button>
       <button class="nav" data-action="nav" data-kind="movie" data-tab="plan">${icon("calendar")}<span>Movie plan</span></button>
+      ${fest.list.length ? `<button class="nav" data-fa="nav" data-t="${festTabs()[0][0]}">${icon("ticket")}<span>${esc(festName())}</span></button>` : ""}
       <p class="muted small">Signed in as ${esc(myName() || "")}</p>
     </div>`;
 }
@@ -1059,6 +1062,7 @@ function pageTitle() {
   if (state.view === "home") return "What are we watching now?";
   if (state.view === "pick") return "Help me pick";
   if (state.view === "search") return "Search";
+  if (state.view === "fest") return festName();
   return TAB_NAMES[state.tab[state.mode]] || "";
 }
 
@@ -1082,7 +1086,7 @@ let heldRender = false;
 const dropdownOpen = () => {
   const a = document.activeElement;
   // also while you type a goal or pick an export date
-  return (a?.tagName === "SELECT" || a?.matches?.("[data-goal], input[type=date], [data-short], #planQ")) && !!$("#main")?.contains(a);
+  return (a?.tagName === "SELECT" || a?.matches?.("[data-goal], input[type=date], [data-short], #planQ, #fq, #fown input, .fmove input")) && !!$("#main")?.contains(a);
 };
 // The same while a finger or mouse button is down: a button drawn again between press and release
 // never gets the click, so the menu felt dead while things were updated in the background.
@@ -1126,6 +1130,7 @@ function renderNow() {
   if (state.view === "home") renderHome();
   else if (state.view === "pick") renderPickPage();
   else if (state.view === "search") renderGlobalSearch();
+  else if (state.view === "fest") renderFest();
   else if (!state.loaded[kind].mine || !state.loaded[kind].ours) main.innerHTML = `<div class="splash"><div class="spinner"></div></div>`;
   else if (state.err[kind]) renderDbNotice(main, kind);
   else if (tab === "watching") renderWatching(kind);
@@ -3985,5 +3990,532 @@ document.addEventListener("click", async (e) => {
       await deleteDoc(ref(kind, "mine", id));
       return toast("Removed");
     }
+  }
+});
+
+// ---------- Festival planner (GFF) ----------
+// The program comes from gff/<year>.json, which a GitHub Action updates from the festival's site.
+// Your planning (priorities, ruled-out screenings, pins, own blocks) is private: users/{uid}/festival/{year}.
+// The locked schedule is shared: festivals/{year}. The person who starts planning owns it;
+// the other only sees the schedule, and only once it has been locked.
+const FEST_RAW = "https://raw.githubusercontent.com/kittykatten/serielistan/main/gff/";
+const FEST_LOCAL = location.pathname.includes("/beta/") ? "../gff/" : "gff/";
+const FDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const FMON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const VENUE_COL = { Biopalatset: "#e5484d", Draken: "#8e6bd8", Roy: "#f0a43a", "Göta": "#d6669f", Capitol: "#3f8fd8",
+  "Stora teatern": "#c9a227", Handels: "#6aa84f", Skeppet: "#2bb3a3", Home: "#8a8079" };
+const VENUE_MORE = ["#7aa0c4", "#c47a7a", "#9ac47a", "#c4a87a", "#7ac4b8", "#b07ac4"];
+// Travel in minutes, from your planning sheet. Home is where you watch online films.
+const TRAVEL = { "Home|Draken": 45, "Home|Capitol": 45, "Home|Roy": 30, "Home|Göta": 30, "Home|Biopalatset": 30, "Home|Stora teatern": 30,
+  "Home|Handels": 30, "Home|Skeppet": 30, "Biopalatset|Draken": 15, "Biopalatset|Roy": 15, "Biopalatset|Göta": 15, "Biopalatset|Capitol": 20,
+  "Biopalatset|Stora teatern": 10, "Draken|Roy": 30, "Draken|Göta": 30, "Draken|Capitol": 30, "Draken|Stora teatern": 20, "Roy|Göta": 5,
+  "Roy|Capitol": 20, "Roy|Stora teatern": 15, "Göta|Capitol": 25, "Göta|Stora teatern": 15, "Capitol|Stora teatern": 20,
+  "Handels|Biopalatset": 15, "Skeppet|Biopalatset": 15, "Skeppet|Draken": 15, "Skeppet|Stora teatern": 10 };
+const PRIO_COL = { 3: "#ff6b5b", 2: "#ffb36b", 1: "#5fd0c4", 0: "#6e6785" };
+const fest = {
+  list: [], year: null, prog: null, progErr: null, plan: null, shared: null, unsub: [],
+  tab: localStorage.getItem("fest-tab") || "films", q: "", filter: "all", facets: [], group: "none", open: new Set(), closed: new Set(),
+  sel: "", ownForm: false, synced: new Set(),
+};
+const festName = () => fest.list.find((f) => f.year === fest.year)?.name || `GFF ${fest.year}`;
+const fDate = (iso) => { const d = new Date(iso + "T12:00:00"); return `${FDAYS[d.getDay()]} ${d.getDate()} ${FMON[d.getMonth()]}`; };
+const fShort = (iso) => fDate(iso).replace(/ \w+$/, "");
+const fAddDay = (iso, n) => { const d = new Date(iso + "T12:00:00"); d.setDate(d.getDate() + n); return d.toLocaleDateString("sv-SE"); };
+const fMin = (t) => { const [h, m] = t.split(":").map(Number); return (h < 6 ? h + 24 : h) * 60 + m; };
+const fClock = (m) => `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+const fDur = (m) => `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}`;
+const fTravel = (a, b) => (!a || !b || a === b ? 0 : TRAVEL[`${a}|${b}`] || TRAVEL[`${b}|${a}`] || (a === "Home" || b === "Home" ? 30 : 25));
+const isOwnerOf = () => !fest.shared?.owner || fest.shared.owner === state.user?.uid;
+const festFilms = () => (fest.prog?.films || []).filter((f) => !f.gone);
+const filmByKey = (k) => (fest.prog?.films || []).find((f) => f.key === k);
+const scrLive = (s) => !s.gone;
+const isOnlineScr = (s) => s.v === "Online";
+const prioOf = (f) => fest.plan?.p?.[f.key];
+const isOut = (s) => !!fest.plan?.out?.[s.id];
+const venueCol = (v) => {
+  if (VENUE_COL[v]) return VENUE_COL[v];
+  const all = [...new Set(festFilms().flatMap((f) => f.s.map((s) => s.v)))].filter((x) => !VENUE_COL[x]).sort();
+  return VENUE_MORE[Math.max(0, all.indexOf(v)) % VENUE_MORE.length];
+};
+const planRef = () => doc(db, "users", state.user.uid, "festival", String(fest.year));
+const sharedRef = () => doc(db, "festivals", String(fest.year));
+
+// The days shown: the festival, the day before when there is a preview screening,
+// and the day after when an online film released on the last day can still be watched.
+function festDays() {
+  const f = fest.list.find((x) => x.year === fest.year);
+  if (!f) return [];
+  const days = [];
+  for (let d = f.start; d <= f.end; d = fAddDay(d, 1)) days.push(d);
+  const all = festFilms().flatMap((x) => x.s.filter(scrLive));
+  if (all.some((s) => s.day === fAddDay(f.start, -1))) days.unshift(fAddDay(f.start, -1));
+  if (all.some((s) => isOnlineScr(s) && s.day === f.end)) days.push(fAddDay(f.end, 1));
+  return days;
+}
+
+async function festInit() {
+  try {
+    const r = await fetch(FEST_LOCAL + "festivals.json", { cache: "no-cache" });
+    fest.list = await r.json();
+  } catch { fest.list = []; }
+  if (!fest.list.length) return;
+  const saved = Number(localStorage.getItem("fest-year"));
+  festOpenYear(fest.list.some((f) => f.year === saved) ? saved : fest.list[fest.list.length - 1].year);
+}
+async function festOpenYear(year) {
+  fest.unsub.forEach((u) => u()); fest.unsub = [];
+  Object.assign(fest, { year, prog: null, progErr: null, plan: null, shared: null, sel: "" });
+  localStorage.setItem("fest-year", year);
+  festLoadProgram();
+  fest.unsub.push(onSnapshot(planRef(), (s) => { fest.plan = s.exists() ? s.data() : {}; render(); }, () => { fest.plan = {}; fest.planErr = true; render(); }));
+  fest.unsub.push(onSnapshot(sharedRef(), (s) => { fest.shared = s.exists() ? s.data() : {}; render(); }, () => { fest.shared = {}; render(); }));
+  render();
+}
+// The newest program: straight from GitHub (updated within minutes), the copy next to the app if that fails
+async function festLoadProgram() {
+  const y = fest.year;
+  for (const url of [`${FEST_RAW}${y}.json?t=${Math.floor(Date.now() / 60000)}`, `${FEST_LOCAL}${y}.json`]) {
+    try {
+      const r = await fetch(url, { cache: "no-cache" });
+      if (!r.ok) continue;
+      const p = await r.json();
+      if (fest.year !== y) return;
+      fest.prog = p; fest.progErr = null; render(); return;
+    } catch { /* next */ }
+  }
+  fest.progErr = "The program could not be loaded"; render();
+}
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && fest.year) festLoadProgram(); });
+
+function festSave(patch) {
+  return setDoc(planRef(), patch, { merge: true }).catch((err) => toast("Could not save: " + err.message));
+}
+async function festClaim() {
+  if (fest.shared?.owner) return;
+  await setDoc(sharedRef(), { owner: state.user.uid, locked: false }, { merge: true }).catch(() => {});
+}
+
+// ---------- What is new since you last looked ----------
+function festNews() {
+  const p = fest.plan || {}, prog = fest.prog;
+  if (!prog || !p.ack) return null;
+  const seenF = new Set(p.seenF || []);
+  const newFilms = festFilms().filter((f) => !seenF.has(f.key));
+  const changed = festFilms().flatMap((f) => f.s.filter((s) => (s.changed && s.changed > p.ack) || (s.gone && s.gone > p.ack)).map((s) => ({ f, s })));
+  if (!newFilms.length && !changed.length) return null;
+  return { newFilms, changed, since: p.ack };
+}
+const isNewFilm = (f) => !!fest.plan?.ack && !(fest.plan.seenF || []).includes(f.key);
+function festAck() {
+  return festSave({ ack: new Date().toISOString(), seenF: festFilms().map((f) => f.key) });
+}
+
+// ---------- Watchlist and thumbs ----------
+// New festival films go to your Watchlist with the festival label. Thumbs you already gave a film
+// become its first priority (Yes please 2, Maybe 1, No thanks 0); a priority you set changes your thumbs.
+const THUMB_OF = { 3: 2, 2: 2, 1: 1, 0: 0 };
+let festSyncing = false;
+async function festSync() {
+  if (festSyncing || !fest.prog || !fest.plan || fest.planErr || !isOwnerOf() || !state.loaded.movie.mine) return;
+  const done = new Set(fest.plan.wl || []);
+  const todo = festFilms().filter((f) => f.tmdb && !done.has(f.key) && !fest.synced.has(f.key));
+  // First visit: nothing is new yet
+  if (!fest.plan.ack) await festSave({ ack: new Date().toISOString(), seenF: festFilms().map((f) => f.key) });
+  if (!todo.length) return;
+  festSyncing = true;
+  const label = festName(), prio = {};
+  try {
+    await runInParallel(todo, async (f) => {
+      fest.synced.add(f.key);
+      const m = myMovie(f.tmdb);
+      if (m) {
+        if (!(m.tags || []).includes(label)) await updateDoc(myMovieRef(f.tmdb), { tags: [...(m.tags || []), label] });
+        if (prioOf(f) === undefined && m.myInterest != null) prio[f.key] = m.myInterest;
+        return;
+      }
+      const d = await tmdb(`/movie/${f.tmdb}`);
+      await setDoc(myMovieRef(f.tmdb), {
+        tmdbId: f.tmdb, title: d.title || f.t, originalTitle: d.original_title && d.original_title !== d.title ? d.original_title : null,
+        poster: d.poster_path || null, backdrop: d.backdrop_path || null, overview: d.overview || "",
+        year: (d.release_date || "").slice(0, 4) || f.y, releaseDate: d.release_date || null, runtime: d.runtime || f.len || null,
+        rating: d.vote_average ? Math.round(d.vote_average * 10) / 10 : null, voteCount: d.vote_count ?? null,
+        lang: CONFIG.language, dataV: 0, fetchedAt: 0, status: "want", addedAt: Date.now(), tags: [label],
+      });
+    }, 3);
+    const patch = { wl: [...new Set([...done, ...todo.map((f) => f.key)])] };
+    if (Object.keys(prio).length) patch.p = prio;
+    await festSave(patch);
+  } catch (err) { console.warn("Festival watchlist", err); }
+  festSyncing = false;
+}
+async function festSetPrio(f, v) {
+  const cur = prioOf(f), next = cur === v ? null : v;
+  const p = { [f.key]: next === null ? deleteField() : next };
+  const out = {}, auto = {};
+  if (next === 0) for (const s of f.s) if (!isOut(s)) { out[s.id] = true; auto[s.id] = true; }
+  if (cur === 0 && next !== 0) for (const s of f.s) if (fest.plan?.auto?.[s.id]) { out[s.id] = deleteField(); auto[s.id] = deleteField(); }
+  await festClaim();
+  await festSave({ p, ...(Object.keys(out).length ? { out, auto } : {}) });
+  const m = f.tmdb && myMovie(f.tmdb);
+  if (m && next !== null && m.myInterest !== THUMB_OF[next]) save("movie", "mine", f.tmdb, { myInterest: THUMB_OF[next] });
+}
+
+// ---------- The schedule ----------
+const DAY_START = 9 * 60, DAY_END = 25 * 60 + 30;
+// Places your films: pinned ones first, then priority 3, 2, 1, each in the first screening you have not
+// ruled out that does not clash with what is already placed (travel included). An online film can be
+// watched at home any time within 24 hours of its release, so it is placed where there is room.
+function festPlan(days) {
+  const plan = fest.plan || {}, pins = plan.pin || {}, own = plan.own || [];
+  const placed = [], unplaced = [];
+  const blocks = (di) => [...placed.filter((x) => x.di === di), ...own.filter((o) => days.indexOf(o.day) === di).map((o) => ({ s: o.s, e: o.e, v: o.v || null }))];
+  const fits = (di, s, e, v) => di >= 0 && !blocks(di).some((b) => s < b.e + (b.v ? fTravel(b.v, v) : 0) && e + (b.v ? fTravel(v, b.v) : 0) > b.s);
+  const lenOf = (f, sc) => (sc.end ? ((fMin(sc.end) - fMin(sc.time) + 1440) % 1440) || f.len : f.len) || 90;
+  const put = (f, sc, di, s, pinned) => placed.push({ key: f.key, sid: sc.id, di, s, e: s + lenOf(f, sc), t: f.t, v: isOnlineScr(sc) ? "Home" : sc.v, p: prioOf(f), on: isOnlineScr(sc), from: isOnlineScr(sc) ? sc : null, pinned });
+  // An online screening: the first time it fits within 24 hours (not at night)
+  const onlineSlot = (f, sc) => {
+    const d0 = days.indexOf(sc.day), len = lenOf(f, sc), start = fMin(sc.time);
+    if (d0 < 0) return null;
+    for (let t = start; t + len <= start + 1440; t += 15) {
+      // A day column runs from 06:00 to 06:00, so 01:00 belongs to the day before
+      const off = t >= 1440 + 6 * 60 ? 1 : 0, tt = t - off * 1440, di = d0 + off;
+      if (tt < DAY_START || tt + len > DAY_END || di >= days.length) continue;
+      if (fits(di, tt, tt + len, "Home")) return [di, tt];
+    }
+    return null;
+  };
+  const rated = festFilms().filter((f) => prioOf(f) >= 1);
+  const options = (f) => f.s.filter((s) => scrLive(s) && !isOut(s) && days.includes(s.day));
+  const order = [...rated].sort((a, b) => (pins[b.key] ? 1 : 0) - (pins[a.key] ? 1 : 0) || prioOf(b) - prioOf(a) || options(a).length - options(b).length);
+  for (const f of order) {
+    const pin = pins[f.key], pinned = pin && f.s.find((s) => s.id === pin.id && scrLive(s));
+    if (pinned) {
+      if (isOnlineScr(pinned) && pin.day) { put(f, pinned, days.indexOf(pin.day), pin.s, true); continue; }
+      put(f, pinned, days.indexOf(pinned.day), fMin(pinned.time), true); continue;
+    }
+    let done = false;
+    for (const sc of options(f)) {
+      if (isOnlineScr(sc)) { const slot = onlineSlot(f, sc); if (slot) { put(f, sc, slot[0], slot[1]); done = true; break; } continue; }
+      const di = days.indexOf(sc.day), s = fMin(sc.time);
+      if (fits(di, s, s + lenOf(f, sc), sc.v)) { put(f, sc, di, s); done = true; break; }
+    }
+    if (!done) unplaced.push(f);
+  }
+  // What an unplaced film could replace (⇄), or where it simply fits (dashed)
+  const swaps = [], ghosts = [];
+  for (const f of unplaced) for (const sc of options(f)) {
+    if (isOnlineScr(sc)) continue;
+    const di = days.indexOf(sc.day), s = fMin(sc.time), e = s + lenOf(f, sc);
+    if (blocks(di).some((b) => !b.key && s < b.e + (b.v ? fTravel(b.v, sc.v) : 0) && e + (b.v ? fTravel(sc.v, b.v) : 0) > b.s)) continue;
+    const hit = placed.filter((b) => b.di === di && s < b.e + fTravel(b.v, sc.v) && e + fTravel(sc.v, b.v) > b.s);
+    if (!hit.length) ghosts.push({ key: f.key, sid: sc.id, di, s, e, t: f.t, v: sc.v, p: prioOf(f) });
+    else if (hit.length === 1 && !hit[0].on) swaps.push({ key: f.key, sid: sc.id, di, s, e, t: f.t, v: sc.v, p: prioOf(f), with: hit[0].key });
+  }
+  return { placed, unplaced, swaps, ghosts, own };
+}
+
+// The days drawn as columns, with travel between places (every day starts and ends at home)
+function festColumns(days, placed, own) {
+  return days.map((d, di) => {
+    const b = [...placed.filter((x) => x.di === di).map((x) => ({ ...x, k: "f" })),
+      ...own.map((o, oi) => ({ ...o, oi, k: "c" })).filter((o) => o.day === d)];
+    const stops = b.filter((x) => x.k === "f" || x.v).sort((a, c) => a.s - c.s);
+    const trav = [];
+    if (stops.length) {
+      const seq = [{ v: "Home", e: null }, ...stops, { v: "Home", s: null }];
+      for (let i = 1; i < seq.length; i++) {
+        const a = seq[i - 1], c = seq[i], m = fTravel(a.v, c.v);
+        if (!m) continue;
+        const s = c.s != null ? c.s - m - 5 : a.e + 5;
+        trav.push({ k: "t", s, e: s + m, t: `${a.v} → ${c.v} ${m} min` });
+      }
+    }
+    return { d, b: [...b, ...trav] };
+  });
+}
+
+// ---------- Drawing ----------
+const festTabs = () => (isOwnerOf() ? [["films", "Films"], ["schedule", "Schedule"]] : [["schedule", "Schedule"]]);
+function festNavHtml() {
+  if (!fest.list.length) return "";
+  const on = (t) => state.view === "fest" && festTabNow() === t;
+  const yearSel = fest.list.length > 1
+    ? `<select class="fyear" data-fa="year" aria-label="Festival">${[...fest.list].reverse().map((f) => `<option value="${f.year}" ${f.year === fest.year ? "selected" : ""}>${esc(f.name)}</option>`).join("")}</select>`
+    : esc(festName());
+  return `<div class="grp">${icon("ticket", 14)}${yearSel}</div>
+    ${festTabs().map(([t, l]) => `<button class="nav ${on(t) ? "on" : ""}" data-fa="nav" data-t="${t}">${icon(t === "films" ? "film" : "calendar")}<span>${l}</span></button>`).join("")}`;
+}
+const festTabNow = () => (festTabs().some(([t]) => t === fest.tab) ? fest.tab : "schedule");
+
+function renderFest() {
+  const main = $("#main");
+  main.dataset.view = "fest";
+  if (!fest.year) { main.innerHTML = `<p class="empty">No festival yet.</p>`; return; }
+  if (!fest.prog || fest.plan === null || fest.shared === null) {
+    main.innerHTML = fest.progErr ? `<p class="empty">${esc(fest.progErr)}</p>` : `<div class="splash"><div class="spinner"></div></div>`;
+    return;
+  }
+  festSync();
+  const tab = festTabNow();
+  const head = `${pageH1(festName())}${festTabs().length > 1 ? `<div class="modes ftabs">${festTabs().map(([t, l]) => `<button class="${t === tab ? "on" : ""}" data-fa="nav" data-t="${t}">${l}</button>`).join("")}</div>` : ""}`;
+  if (tab === "films") return renderFestFilms(main, head);
+  return renderFestSchedule(main, head);
+}
+
+function festNewsHtml() {
+  const n = festNews();
+  if (!n || !isOwnerOf()) return "";
+  const parts = [];
+  if (n.newFilms.length) parts.push(`${n.newFilms.length} new ${n.newFilms.length === 1 ? "film" : "films"}`);
+  if (n.changed.length) parts.push(`${n.changed.length} changed ${n.changed.length === 1 ? "screening" : "screenings"}`);
+  const since = new Date(n.since);
+  return `<div class="fnews"><div><b>${parts.join(" and ")}</b> since ${since.getDate()} ${FMON[since.getMonth()].toLowerCase()} ${fClock(since.getHours() * 60 + since.getMinutes())}
+    ${n.changed.length ? `<ul>${n.changed.map(({ f, s }) => `<li>${esc(f.t)}: ${s.gone ? `<s>${fDate(s.day)} ${s.time} · ${esc(s.v)}</s> cancelled` : `<s>${fShort(s.was.day)} ${s.was.time}${s.was.v !== s.v ? ` · ${esc(s.was.v)}` : ""}</s> → ${fShort(s.day)} ${s.time} · ${esc(s.v)}`}</li>`).join("")}</ul>` : ""}</div>
+    <div class="fnews-b">${n.newFilms.length ? `<button class="chip ${fest.filter === "new" ? "on" : ""}" data-fa="filter" data-v="${fest.filter === "new" ? "all" : "new"}">Show new</button>` : ""}<button class="chip" data-fa="ack">Got it</button></div></div>`;
+}
+
+// Films: the program with your priorities
+const FFAC = { day: "Date", venue: "Cinema", sec: "Section", country: "Country", kind: "Type", genre: "Genre", prem: "Premiere", lang: "Language", strand: "Strand", theme: "Theme", dir: "Director", subs: "Subtitles" };
+const fList = (s) => (s || "").split(", ").filter(Boolean);
+const fHas = (f, [k, v]) => k === "day" ? f.s.some((s) => s.day === v && scrLive(s)) : k === "venue" ? f.s.some((s) => s.v === v && scrLive(s))
+  : k === "sec" ? f.sec.includes(v) : k === "country" ? fList(f.c).includes(v) : k === "kind" ? f.kind === v : k === "genre" ? (f.genres || []).includes(v)
+  : k === "prem" ? f.prem === v : k === "lang" ? fList(f.lang).includes(v) : k === "strand" ? f.strand === v : k === "theme" ? (f.themes || []).includes(v)
+  : k === "dir" ? fList(f.d).includes(v) : k === "subs" ? f.subs === v : true;
+const fNorm = (t) => (t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+const fMatchQ = (f) => !fest.q || fNorm([f.t, f.sv, f.orig, f.d, f.cast, f.writer, f.c, f.tag, f.syn].join(" ")).includes(fNorm(fest.q));
+function festShown() {
+  const groups = [...new Set(fest.facets.map((x) => x[0]))];
+  return festFilms().filter((f) => {
+    const p = prioOf(f);
+    if (fest.filter === "new" && !isNewFilm(f)) return false;
+    if (fest.filter === "un" && p !== undefined) return false;
+    if (/^\d$/.test(fest.filter) && p !== +fest.filter) return false;
+    return groups.every((k) => fest.facets.some((x) => x[0] === k && fHas(f, x))) && fMatchQ(f);
+  });
+}
+const fLink = (k, v, cls = "flk", label = v) => `<button class="${cls}" data-fa="facet" data-k="${k}" data-v="${esc(v)}">${esc(label)}</button>`;
+function festScrHtml(f) {
+  if (!f.s.length) return `<span class="muted small">No screenings yet</span>`;
+  return f.s.map((s) => {
+    const label = isOnlineScr(s) ? `Online · ${fShort(s.day)} ${s.time} – ${fShort(fAddDay(s.day, 1))} ${s.time}` : `${fShort(s.day)} ${s.time} · ${s.v}`;
+    const extra = [s.note, ...(s.with || []).map((w) => `with ${w}`)].filter(Boolean).join(" · ");
+    return `<button class="fscr ${s.gone ? "gone" : isOut(s) ? "out" : ""} ${s.changed && s.changed > (fest.plan?.ack || "") ? "moved" : ""}" ${s.gone ? "disabled" : `data-fa="out" data-id="${s.id}"`}>${esc(label)}${extra ? ` · ${esc(extra)}` : ""}</button>`;
+  }).join("");
+}
+// GFF text: paragraphs, "#### Heading" lines and the "- Name" signature
+const fSynP = (x) => `<p${/^- /.test(x) ? ` class="muted"` : ""}>${x.split("\n").map((l) => /^#+ /.test(l) ? `<b>${esc(l.replace(/^#+ /, ""))}</b>` : esc(l)).join("<br>")}</p>`;
+function festCard(f) {
+  const p = prioOf(f), open = fest.open.has(f.key);
+  return `<article class="ffilm">
+    <div class="fprio" role="group" aria-label="Priority">${[0, 1, 2, 3].map((v) => `<button class="${p === v ? `on p${v}` : ""}" data-fa="prio" data-k="${esc(f.key)}" data-v="${v}" aria-pressed="${p === v}">${v}</button>`).join("")}</div>
+    ${f.img ? `<img class="fposter" src="${esc(f.img)}" alt="" loading="lazy">` : `<div class="fposter"></div>`}
+    <div class="fbody">
+      <button class="fttl" data-fa="open" data-k="${esc(f.key)}" aria-expanded="${open}">${esc(f.t)} <small>${esc(f.y)}</small>${isNewFilm(f) ? `<span class="fnew">New</span>` : ""}</button>
+      ${f.orig || (f.sv && f.sv !== f.t) ? `<div class="muted small">${esc([f.sv !== f.t ? f.sv : "", f.orig].filter(Boolean).join(" · "))}</div>` : ""}
+      <div class="fmeta">${fList(f.d).map((d) => fLink("dir", d)).join(", ")}<span>·</span>${fList(f.c).map((c) => fLink("country", c)).join(", ")}${f.len ? `<span>·</span>${fmtDuration(f.len)}` : ""}${f.kind ? `<span>·</span>${fLink("kind", f.kind)}` : ""}${f.lang ? `<span>·</span>${fList(f.lang).map((l) => fLink("lang", l)).join(", ")}` : ""}</div>
+      <div class="ftags">${f.prem ? `<span class="ftag">${esc(f.prem)}</span>` : ""}${f.sec.map((s) => fLink("sec", s, "ftag sec")).join("")}${f.strand ? fLink("strand", f.strand, "ftag", `Strand: ${f.strand}`) : ""}${(f.genres || []).map((g) => fLink("genre", g, "ftag")).join("")}${f.subs ? fLink("subs", f.subs, "ftag", `Subtitles: ${f.subs}`) : ""}${(f.themes || []).map((t) => fLink("theme", t, "ftag")).join("")}</div>
+      <div class="fscrs">${festScrHtml(f)}</div>
+      ${open ? `<div class="fmore">${f.tag ? `<p class="ftl">${esc(f.tag)}</p>` : ""}${f.syn ? f.syn.split(/\n\n/).map(fSynP).join("") : ""}
+        ${f.writer ? `<p class="small"><span class="muted">Screenplay</span> ${esc(f.writer)}</p>` : ""}${f.cast ? `<p class="small"><span class="muted">Cast</span> ${esc(f.cast)}</p>` : ""}
+        <a href="${esc(f.url)}" target="_blank" rel="noopener">Open on goteborgfilmfestival.se ↗</a></div>` : ""}
+    </div></article>`;
+}
+function festListHtml() {
+  const show = festShown();
+  const key = (f) => fest.group === "sec" ? f.sec[0] || "Other" : fest.group === "strand" ? f.strand || "No strand" : fest.group === "kind" ? f.kind || "Other"
+    : fest.group === "p" ? (prioOf(f) === undefined ? "Not rated" : `Priority ${prioOf(f)}`) : fest.group === "day" ? ((f.s.find((s) => scrLive(s) && !isOut(s)) || f.s[0])?.day || "No screenings") : "";
+  if (!show.length) return `<p class="empty">No films match.</p>`;
+  if (fest.group === "none") return show.map(festCard).join("");
+  const order = fest.group === "p" ? ["Priority 3", "Priority 2", "Priority 1", "Priority 0", "Not rated"] : null;
+  const groups = [...new Set(show.map(key))].sort((a, b) => (order ? order.indexOf(a) - order.indexOf(b) : String(a).localeCompare(String(b))));
+  return groups.map((g) => {
+    const fs = show.filter((f) => key(f) === g), c = fest.closed.has(g);
+    return `<button class="fghead" data-fa="group" data-g="${esc(g)}" aria-expanded="${!c}">${esc(fest.group === "day" && /^\d{4}/.test(g) ? fDate(g) : g)}<span>${fs.length} ${fs.length === 1 ? "film" : "films"}</span></button>${c ? "" : fs.map(festCard).join("")}`;
+  }).join("");
+}
+function renderFestFilms(main, head) {
+  const films = festFilms(), n = (v) => films.filter((f) => prioOf(f) === v).length, un = films.filter((f) => prioOf(f) === undefined).length;
+  const uniq = (a) => [...new Set(a.filter(Boolean))].sort((x, y) => String(x).localeCompare(String(y)));
+  const opts = {
+    day: festDays().filter((d) => films.some((f) => f.s.some((s) => s.day === d))), venue: uniq(films.flatMap((f) => f.s.map((s) => s.v))),
+    sec: uniq(films.flatMap((f) => f.sec)), country: uniq(films.flatMap((f) => fList(f.c))), kind: uniq(films.map((f) => f.kind)),
+    genre: uniq(films.flatMap((f) => f.genres || [])), prem: uniq(films.map((f) => f.prem)), lang: uniq(films.flatMap((f) => fList(f.lang))),
+    strand: uniq(films.map((f) => f.strand)), theme: uniq(films.flatMap((f) => f.themes || [])),
+  };
+  const tile = (f, v, l) => `<button class="tile ftile ${fest.filter === f ? "on" : ""}" data-fa="filter" data-v="${fest.filter === f ? "all" : f}"><div class="v">${v}</div><div class="l">${l}</div></button>`;
+  const upd = fest.prog.updated ? new Date(fest.prog.updated) : null;
+  main.innerHTML = `${head}
+    ${festNewsHtml()}
+    <div class="tiles ftiles">
+      ${tile("un", `${films.length - un} of ${films.length}`, "rated")}
+      ${[3, 2, 1, 0].map((v) => tile(String(v), `<span class="fdot" style="background:${PRIO_COL[v]}"></span>${n(v)}`, `priority ${v}`)).join("")}
+    </div>
+    <input id="fq" class="fsearch" type="search" placeholder="Search title, director, cast, text…" value="${esc(fest.q)}" autocomplete="off">
+    <div class="fsels">${Object.entries(opts).filter(([, vs]) => vs.length).map(([k, vs]) => `<select data-fa="addf" data-k="${k}" aria-label="${FFAC[k]}"><option value="">${FFAC[k]}</option>${vs.map((v) => `<option value="${esc(v)}" ${fest.facets.some((x) => x[0] === k && x[1] === v) ? "disabled" : ""}>${esc(k === "day" ? fDate(v) : v)}</option>`).join("")}</select>`).join("")}
+      <select data-fa="groupby" aria-label="Group by">${[["none", "Group by"], ["sec", "Section"], ["strand", "Strand"], ["day", "Day"], ["p", "Priority"], ["kind", "Type"]].map(([k, l]) => `<option value="${k}" ${fest.group === k ? "selected" : ""}>${k === "none" && fest.group !== "none" ? "No grouping" : l}</option>`).join("")}</select></div>
+    ${fest.facets.length || fest.filter !== "all" ? `<div class="chips">${fest.filter !== "all" ? `<button class="chip on" data-fa="filter" data-v="all">${fest.filter === "un" ? "Not rated" : fest.filter === "new" ? "New" : `Priority ${fest.filter}`} ✕</button>` : ""}${fest.facets.map(([k, v], i) => `<button class="chip on" data-fa="rmf" data-i="${i}">${FFAC[k]}: ${esc(k === "day" ? fDate(v) : v)} ✕</button>`).join("")}${fest.facets.length > 1 ? `<button class="chip" data-fa="rmf" data-i="all">Clear all</button>` : ""}</div>` : ""}
+    <div id="flist">${festListHtml()}</div>
+    ${upd ? `<p class="muted small fupd">Program updated ${upd.getDate()} ${FMON[upd.getMonth()].toLowerCase()} ${fClock(upd.getHours() * 60 + upd.getMinutes())}</p>` : ""}`;
+}
+
+// Schedule: your plan, or the locked copy
+function renderFestSchedule(main, head) {
+  const owner = isOwnerOf(), sh = fest.shared || {}, days = festDays();
+  const view = !owner || sh.locked ? sh.snap : null;
+  if (!owner && !sh.snap) { main.innerHTML = `${head}<p class="empty">Not ready yet</p>`; return; }
+  let placed, own, swaps = [], ghosts = [], unplaced = [];
+  if (view) { placed = view.placed.map((x) => ({ ...x, di: days.indexOf(x.day) })).filter((x) => x.di >= 0); own = view.own || []; }
+  else ({ placed, own, swaps, ghosts, unplaced } = festPlan(days));
+  const cols = festColumns(days, placed, own);
+  if (!view) cols.forEach((c, di) => ghosts.filter((g) => g.di === di).forEach((g) => c.b.push({ ...g, k: "g" })));
+  // A locked screening that GFF has moved or cancelled
+  const moved = (x) => { const f = filmByKey(x.key), s = f?.s.find((y) => y.id === x.sid); return !s || s.gone || f.gone || (!x.on && (s.day !== days[x.di] || fMin(s.time) !== x.s || s.v !== x.v)) ? s || { gone: true } : null; };
+  const H = (DAY_END - DAY_START);
+  const sel = fest.sel;
+  const blk = (x, di, bi) => {
+    const top = x.s - DAY_START, h = Math.max(16, x.e - x.s - 2), id = `${di}-${bi}`;
+    if (x.k === "t") return `<div class="fblk t" style="top:${top}px;height:${h}px">${esc(x.t)}</div>`;
+    if (x.k === "c") return `<button class="fblk c ${sel === id ? "sel" : ""}" data-fa="sel" data-s="${id}" style="top:${top}px;height:${h}px"><b>${esc(x.t)}</b><span>${fClock(x.s)}–${fClock(x.e)}</span>${x.v ? `<span>${esc(x.v)}</span>` : ""}</button>`;
+    const sw = view ? 0 : swaps.filter((w) => w.with === x.key).length, mv = view && moved(x);
+    return `<button class="fblk ${x.k === "g" ? "g" : "f"} ${x.on ? "on" : ""} ${mv ? "moved" : ""} ${sel === id ? "sel" : ""}" data-fa="sel" data-s="${id}" style="top:${top}px;height:${h}px;--c:${venueCol(x.v)}">${view || x.p == null ? "" : `<span class="pr">${x.p}</span>`}<b>${esc(x.t)}</b><span>${fClock(x.s)}–${fClock(x.e)} · ${fDur(x.e - x.s)}</span><span>${esc(x.v)}</span>${sw ? `<span class="sw">⇄ ${sw}</span>` : ""}</button>`;
+  };
+  const hours = Array.from({ length: 16 }, (_, i) => 10 + i).map((h) => `<div style="top:${h * 60 - DAY_START}px">${String(h % 24).padStart(2, "0")}:00</div>`).join("");
+  const lines = Array.from({ length: 16 }, (_, i) => 10 + i).map((h) => `<span class="hl" style="top:${h * 60 - DAY_START}px"></span>`).join("");
+  const nF = placed.length, cin = placed.filter((x) => !x.on).length;
+  const movedList = view ? placed.filter(moved) : [];
+  main.innerHTML = `${head}
+    ${owner ? `<div class="fbar"><button class="chip ${sh.locked ? "on" : ""}" data-fa="lock">${icon("lock", 14)} ${sh.locked ? "Locked · unlock to change" : "Lock schedule"}</button>${!sh.locked ? `<button class="chip" data-fa="ownform">+ Own block</button>` : ""}</div>` : ""}
+    ${owner && !sh.locked && fest.ownForm ? festOwnFormHtml(days) : ""}
+    ${movedList.length ? `<div class="fnews warn">${movedList.map((x) => { const s = moved(x); return `<div><b>${esc(x.t)}</b>: ${s.gone ? "cancelled" : `now ${fDate(s.day)} ${s.time} · ${esc(s.v)}`}</div>`; }).join("")}</div>` : ""}
+    ${owner && !sh.locked ? `<div class="tiles ftiles"><div class="tile"><div class="v">${nF}</div><div class="l">films · ${cin} cinema, ${nF - cin} at home</div></div><div class="tile"><div class="v">${[3, 2, 1].map((v) => placed.filter((x) => x.p === v).length).join(" · ")}</div><div class="l">priority 3 · 2 · 1</div></div><div class="tile"><div class="v">⇄ ${swaps.length}</div><div class="l">possible swaps</div></div><div class="tile"><div class="v">${unplaced.length}</div><div class="l">rated, not in the schedule</div></div></div>` : ""}
+    <div class="fdaychips">${days.map((d, i) => `<button class="chip" data-fa="day" data-i="${i}">${fShort(d)}</button>`).join("")}</div>
+    <div class="fdays" id="fdays"><div class="fgrid" style="--n:${days.length};--h:${H}">
+      <div class="fdh"></div>${cols.map((c, i) => `<div class="fdh" id="fday${i}">${fDate(c.d)}</div>`).join("")}
+      <div class="fhours">${hours}</div>${cols.map((c, di) => `<div class="fcol">${lines}${c.b.map((x, bi) => blk(x, di, bi)).join("")}</div>`).join("")}
+    </div></div>
+    ${owner && !sh.locked ? `<div class="fside">${festDetailHtml(cols, swaps, days)}${unplaced.length ? `<div class="card fcard"><h3>Rated, not in the schedule</h3><ul>${unplaced.map((f) => `<li><span class="fdot" style="background:${PRIO_COL[prioOf(f)]}"></span>${esc(f.t)} <span class="muted small">${f.s.filter((s) => scrLive(s) && !isOut(s)).length ? "" : "· no screenings left"}</span></li>`).join("")}</ul></div>` : ""}</div>` : ""}`;
+  festFitColumns();
+}
+// Whole days only: the column width makes a whole number of days fit, so a day is never half hidden
+function festFitColumns() {
+  const box = $("#fdays"), g = box?.querySelector(".fgrid");
+  if (!box || !g) return;
+  const n = Number(getComputedStyle(g).getPropertyValue("--n")) || 1;
+  const w = box.clientWidth - 50, k = Math.max(1, Math.min(n, Math.floor(w / 150)));
+  g.style.gridTemplateColumns = `48px repeat(${n}, ${Math.floor(w / k)}px)`;
+}
+addEventListener("resize", () => { if (state.view === "fest") festFitColumns(); });
+
+function festOwnFormHtml(days) {
+  const places = [...new Set(["Home", ...Object.keys(VENUE_COL).filter((v) => v !== "Home"), ...festFilms().flatMap((f) => f.s.map((s) => s.v)).filter((v) => v !== "Online")])];
+  return `<form class="fown" id="fown">
+    <label>What<input name="t" required placeholder="Dinner, gig …"></label>
+    <label>Day<select name="d">${days.map((d) => `<option value="${d}">${fDate(d)}</option>`).join("")}</select></label>
+    <label>From<input name="s" inputmode="numeric" autocomplete="off" placeholder="18:00" required></label>
+    <label>To<input name="e" inputmode="numeric" autocomplete="off" placeholder="20:00" required></label>
+    <label>Where<select name="v"><option value="">No travel</option>${places.map((v) => `<option>${esc(v)}</option>`).join("")}</select></label>
+    <button class="btn primary" type="submit">Add</button></form>`;
+}
+const fParseTime = (el) => {
+  const m = el.value.trim().match(/^(\d{1,2})(?:[:.]?(\d{2}))?$/);
+  const ok = m && +m[1] < 24 && (!m[2] || +m[2] < 60);
+  el.setCustomValidity(ok ? "" : "Write a time like 18 or 18:30");
+  if (!ok) { el.reportValidity(); return null; }
+  el.value = `${m[1].padStart(2, "0")}:${m[2] || "00"}`;
+  return fMin(el.value);
+};
+
+function festDetailHtml(cols, swaps, days) {
+  const [di, bi] = fest.sel.split("-").map(Number), x = fest.sel ? cols[di]?.b[bi] : null;
+  if (!x || x.k === "t") return "";
+  if (x.k === "c") return `<div class="card fcard"><h3>${esc(x.t)}</h3><p class="muted small">${fDate(x.day)} ${fClock(x.s)}–${fClock(x.e)}${x.v ? ` · ${esc(x.v)}` : ""}</p><div class="fbtns"><button class="btn" data-fa="ownrm" data-i="${x.oi}">Remove</button></div></div>`;
+  const f = filmByKey(x.key);
+  if (!f) return "";
+  const dot = `<span class="fdot" style="background:${venueCol(x.v)}"></span>`;
+  if (x.k === "g") return `<div class="card fcard"><h3>${dot}${esc(x.t)} <span class="muted small">priority ${x.p}</span></h3><p class="muted small">${fDate(days[x.di])} ${fClock(x.s)}–${fClock(x.e)} · ${esc(x.v)}</p>
+    <div class="fbtns"><button class="btn primary" data-fa="pin" data-k="${esc(x.key)}" data-id="${x.sid}">Add</button><button class="btn" data-fa="out" data-id="${x.sid}">Not this one</button></div></div>`;
+  const others = f.s.filter((s) => scrLive(s) && s.id !== x.sid && !isOnlineScr(s));
+  const alts = swaps.filter((w) => w.with === x.key);
+  const pinned = !!fest.plan?.pin?.[x.key];
+  return `<div class="card fcard"><h3>${dot}${esc(x.t)} <span class="muted small">priority ${x.p}</span></h3>
+    <p class="muted small">${fDate(days[x.di])} ${fClock(x.s)}–${fClock(x.e)} · ${esc(x.v)} · ${fmtDuration(x.e - x.s)}</p>
+    ${x.on && x.from ? `<p class="small">Online ${fShort(x.from.day)} ${x.from.time} – ${fShort(fAddDay(x.from.day, 1))} ${x.from.time}</p>
+      <form class="fmove" data-k="${esc(x.key)}" data-id="${x.sid}"><label>Watch at<select name="d">${days.filter((d) => d === x.from.day || d === fAddDay(x.from.day, 1)).map((d) => `<option value="${d}" ${d === days[x.di] ? "selected" : ""}>${fShort(d)}</option>`).join("")}</select></label><input name="t" inputmode="numeric" value="${fClock(x.s)}" aria-label="Time"><button class="btn" type="submit">Move</button></form>` : ""}
+    ${others.length ? `<h4>Other screenings</h4><ul>${others.map((s) => `<li><span>${fShort(s.day)} ${s.time} · ${esc(s.v)}${isOut(s) ? ` <span class="muted small">· ruled out</span>` : ""}</span>${isOut(s) ? "" : `<button class="btn small" data-fa="pin" data-k="${esc(x.key)}" data-id="${s.id}">Use</button>`}</li>`).join("")}</ul>` : ""}
+    ${alts.length ? `<h4>⇄</h4><ul>${alts.map((w) => `<li><span><span class="fdot" style="background:${venueCol(w.v)}"></span><b>${esc(w.t)}</b> <span class="muted small">priority ${w.p} · ${fShort(days[w.di])} ${fClock(w.s)} · ${esc(w.v)}</span></span><button class="btn small" data-fa="pin" data-k="${esc(w.key)}" data-id="${w.sid}">Use</button></li>`).join("")}</ul>` : ""}
+    <div class="fbtns">${pinned ? `<button class="btn" data-fa="unpin" data-k="${esc(x.key)}">Unpin</button>` : ""}<button class="btn" data-fa="drop" data-k="${esc(x.key)}" data-id="${x.sid}">Drop</button></div></div>`;
+}
+
+// ---------- Actions ----------
+document.addEventListener("click", async (e) => {
+  const t = e.target.closest("[data-fa]");
+  if (!t || t.tagName === "SELECT" || t.tagName === "FORM") return;
+  const a = t.dataset.fa, plan = fest.plan || {};
+  switch (a) {
+    case "nav":
+      state.view = "fest"; state.moreOpen = false; clearSearch();
+      fest.tab = t.dataset.t; localStorage.setItem("fest-tab", fest.tab);
+      $("#main").innerHTML = ""; window.scrollTo(0, 0);
+      return render();
+    case "filter": fest.filter = t.dataset.v; return render();
+    case "facet": { const x = [t.dataset.k, t.dataset.v]; if (!fest.facets.some((y) => y[0] === x[0] && y[1] === x[1])) fest.facets.push(x); render(); return window.scrollTo(0, 0); }
+    case "rmf": fest.facets = t.dataset.i === "all" ? [] : fest.facets.filter((_, i) => i !== +t.dataset.i); return render();
+    case "group": { const g = t.dataset.g; fest.closed.has(g) ? fest.closed.delete(g) : fest.closed.add(g); return render(); }
+    case "open": { const k = t.dataset.k; fest.open.has(k) ? fest.open.delete(k) : fest.open.add(k); return render(); }
+    case "prio": { const f = filmByKey(t.dataset.k); if (f) await festSetPrio(f, +t.dataset.v); return; }
+    case "out": {
+      const id = t.dataset.id;
+      fest.sel = "";
+      await festClaim();
+      return festSave(isOut({ id }) ? { out: { [id]: deleteField() }, auto: { [id]: deleteField() } } : { out: { [id]: true }, auto: { [id]: deleteField() } });
+    }
+    case "ack": fest.filter = fest.filter === "new" ? "all" : fest.filter; return festAck();
+    case "sel": fest.sel = fest.sel === t.dataset.s ? "" : t.dataset.s; return render();
+    case "day": { const el = $(`#fday${t.dataset.i}`), box = $("#fdays"); if (el && box) box.scrollTo({ left: el.offsetLeft - 48, behavior: "smooth" }); return; }
+    case "pin": fest.sel = ""; return festSave({ pin: { [t.dataset.k]: { id: t.dataset.id } } });
+    case "unpin": fest.sel = ""; return festSave({ pin: { [t.dataset.k]: deleteField() } });
+    case "drop": fest.sel = ""; return festSave({ out: { [t.dataset.id]: true }, pin: { [t.dataset.k]: deleteField() } });
+    case "ownform": fest.ownForm = !fest.ownForm; return render();
+    case "ownrm": { const own = [...(plan.own || [])]; own.splice(+t.dataset.i, 1); fest.sel = ""; return festSave({ own }); }
+    case "lock": {
+      const sh = fest.shared || {};
+      if (sh.locked) return setDoc(sharedRef(), { locked: false }, { merge: true }).catch((err) => toast("Could not save: " + err.message));
+      const days = festDays(), { placed, own } = festPlan(days);
+      const snap = { placed: placed.map(({ key, sid, di, s, e, t: title, v, on }) => ({ key, sid, day: days[di], s, e, t: title, v, on })), own };
+      await setDoc(sharedRef(), { owner: sh.owner || state.user.uid, locked: true, lockedAt: new Date().toISOString(), snap }, { merge: true })
+        .catch((err) => toast("Could not save: " + err.message));
+      fest.sel = "";
+      return;
+    }
+  }
+});
+document.addEventListener("change", (e) => {
+  const t = e.target.closest("[data-fa]");
+  if (!t) return;
+  if (t.dataset.fa === "addf" && t.value) { fest.facets.push([t.dataset.k, t.value]); render(); }
+  if (t.dataset.fa === "groupby") { fest.group = t.value; fest.closed.clear(); render(); }
+  if (t.dataset.fa === "year") { festOpenYear(Number(t.value)); state.view = "fest"; }
+});
+document.addEventListener("input", (e) => {
+  if (e.target.id !== "fq") return;
+  fest.q = e.target.value.trim();
+  const l = $("#flist"); if (l) l.innerHTML = festListHtml();
+});
+document.addEventListener("submit", (e) => {
+  const f = e.target;
+  if (f.id === "fown") {
+    e.preventDefault();
+    const s = fParseTime(f.s), en = fParseTime(f.e);
+    if (s == null || en == null) return;
+    if (en <= s) { f.e.setCustomValidity("Ends before it starts"); f.e.reportValidity(); return; }
+    fest.ownForm = false;
+    festSave({ own: [...(fest.plan?.own || []), { day: f.d.value, s, e: en, t: f.t.value.trim(), v: f.v.value }] });
+  }
+  if (f.classList.contains("fmove")) {
+    e.preventDefault();
+    const tm = fParseTime(f.t);
+    if (tm == null) return;
+    fest.sel = "";
+    festSave({ pin: { [f.dataset.k]: { id: f.dataset.id, day: f.d.value, s: tm } } });
   }
 });
