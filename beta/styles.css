@@ -632,3 +632,4 @@ span.ftag { cursor: default; }
 @media (max-width: 559px) { .ffilm { grid-template-columns: auto 1fr; } .ffilm .fposter { display: none; } }
 .fblk.f b { padding-right: 12px; }
 .fcard li:has(> .fdot) { justify-content: flex-start; }
+.fbad { color: #e5484d; }

@@ -84,7 +84,7 @@ if (!configured) {
 }
 
 // Keep in step with VERSION in sw.js. Shown in the menu so you can check you have the latest.
-const APP_VERSION = "v1.6 beta (v87)";
+const APP_VERSION = "v1.6 beta (v88)";
 
 // Look for a new version on every start and when the app comes back to the foreground.
 // When a new service worker takes over, reload once so the new files are used.
@@ -4022,6 +4022,7 @@ const fDate = (iso) => { const d = new Date(iso + "T12:00:00"); return `${FDAYS[
 const fShort = (iso) => fDate(iso).replace(/ \w+$/, "");
 const fAddDay = (iso, n) => { const d = new Date(iso + "T12:00:00"); d.setDate(d.getDate() + n); return d.toLocaleDateString("sv-SE"); };
 const fMin = (t) => { const [h, m] = t.split(":").map(Number); return (h < 6 ? h + 24 : h) * 60 + m; };
+const fStamp = (iso) => { const d = new Date(iso); return `${d.getDate()} ${FMON[d.getMonth()].toLowerCase()} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
 const fClock = (m) => `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 const fDur = (m) => `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}`;
 const fTravel = (a, b) => (!a || !b || a === b ? 0 : TRAVEL[`${a}|${b}`] || TRAVEL[`${b}|${a}`] || (a === "Home" || b === "Home" ? 30 : 25));
@@ -4072,7 +4073,16 @@ async function festOpenYear(year) {
   render();
 }
 // The newest program: straight from GitHub (updated within minutes), the copy next to the app if that fails
+// When the GitHub Action last checked GFF (public API, no key), and whether it worked
+async function festLoadRun() {
+  try {
+    const r = await fetch("https://api.github.com/repos/kittykatten/serielistan/actions/workflows/gff.yml/runs?status=completed&per_page=1");
+    const run = (await r.json()).workflow_runs?.[0];
+    if (run) { fest.run = { at: run.run_started_at || run.updated_at, ok: run.conclusion === "success" }; render(); }
+  } catch { /* the line just stays out */ }
+}
 async function festLoadProgram() {
+  festLoadRun();
   const y = fest.year;
   for (const url of [`${FEST_RAW}${y}.json?t=${Math.floor(Date.now() / 60000)}`, `${FEST_LOCAL}${y}.json`]) {
     try {
@@ -4343,7 +4353,7 @@ function renderFestFilms(main, head) {
     strand: uniq(films.map((f) => f.strand)), theme: uniq(films.flatMap((f) => f.themes || [])),
   };
   const tile = (f, v, l) => `<button class="tile ftile ${fest.filter === f ? "on" : ""}" data-fa="filter" data-v="${fest.filter === f ? "all" : f}"><div class="v">${v}</div><div class="l">${l}</div></button>`;
-  const upd = fest.prog.updated ? new Date(fest.prog.updated) : null;
+  const upd = !!fest.prog.updated;
   main.innerHTML = `${head}
     ${festNewsHtml()}
     <div class="tiles ftiles">
@@ -4355,7 +4365,7 @@ function renderFestFilms(main, head) {
       <select data-fa="groupby" aria-label="Group by">${[["none", "Group by"], ["sec", "Section"], ["strand", "Strand"], ["day", "Day"], ["p", "Priority"], ["kind", "Type"]].map(([k, l]) => `<option value="${k}" ${fest.group === k ? "selected" : ""}>${k === "none" && fest.group !== "none" ? "No grouping" : l}</option>`).join("")}</select></div>
     ${fest.facets.length || fest.filter !== "all" ? `<div class="chips">${fest.filter !== "all" ? `<button class="chip on" data-fa="filter" data-v="all">${fest.filter === "un" ? "Not rated" : fest.filter === "new" ? "New" : `Priority ${fest.filter}`} ✕</button>` : ""}${fest.facets.map(([k, v], i) => `<button class="chip on" data-fa="rmf" data-i="${i}">${FFAC[k]}: ${esc(k === "day" ? fDate(v) : v)} ✕</button>`).join("")}${fest.facets.length > 1 ? `<button class="chip" data-fa="rmf" data-i="all">Clear all</button>` : ""}</div>` : ""}
     <div id="flist">${festListHtml()}</div>
-    ${upd ? `<p class="muted small fupd">Program updated ${upd.getDate()} ${FMON[upd.getMonth()].toLowerCase()} ${fClock(upd.getHours() * 60 + upd.getMinutes())}</p>` : ""}`;
+    ${upd || fest.run ? `<p class="muted small fupd">${fest.run ? `${fest.run.ok ? "Checked" : `<span class="fbad">Check failed</span>`} ${fStamp(fest.run.at)}` : ""}${upd && fest.run ? " · " : ""}${upd ? `Program updated ${fStamp(fest.prog.updated)}` : ""}</p>` : ""}`;
 }
 
 // Schedule: your plan, or the locked copy
