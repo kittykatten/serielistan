@@ -633,3 +633,20 @@ span.ftag { cursor: default; }
 .fblk.f b { padding-right: 12px; }
 .fcard li:has(> .fdot) { justify-content: flex-start; }
 .fbad { color: #e5484d; }
+/* Viewings */
+.views { list-style: none; margin: 4px 0 8px; padding: 0; }
+.views li button { all: unset; box-sizing: border-box; cursor: pointer; display: block; width: 100%; padding: 9px 0; border-bottom: 1px solid var(--line); }
+.views li:last-child button { border-bottom: 0; }
+.vhead { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; font-size: 14px; }
+.vstars { color: var(--accent2); }
+.vrev { display: block; margin-top: 4px; font-size: 14px; white-space: pre-wrap; }
+.vdlg { position: fixed; inset: 0; z-index: 40; background: rgba(0, 0, 0, .6); display: flex; align-items: flex-end; justify-content: center; }
+.vdlg[hidden] { display: none; }
+.vbox { background: var(--surface); width: 100%; max-width: 560px; max-height: 92vh; overflow-y: auto; border-radius: 18px 18px 0 0; padding: 18px 16px calc(env(safe-area-inset-bottom) + 18px); }
+@media (min-width: 600px) { .vdlg { align-items: center; } .vbox { border-radius: 18px; } }
+.vbox h3 { font-size: 17px; margin: 0 0 6px; }
+.vbox input[type=date] { color-scheme: dark; }
+.vbox select.field { width: 100%; max-width: none; font-size: 15px; background: var(--surface2); border-radius: 12px; padding: 12px 14px; }
+.vbox input[hidden] { display: none; }
+.vbtns { display: flex; gap: 8px; margin-top: 12px; }
+.vbtns .vrm { margin-left: auto; color: #e5484d; }

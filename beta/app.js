@@ -84,7 +84,7 @@ if (!configured) {
 }
 
 // Keep in step with VERSION in sw.js. Shown in the menu so you can check you have the latest.
-const APP_VERSION = "v1.6 beta (v89)";
+const APP_VERSION = "v1.6 beta (v90)";
 
 // Look for a new version on every start and when the app comes back to the foreground.
 // When a new service worker takes over, reload once so the new files are used.
@@ -398,7 +398,7 @@ const languageName = (() => {
 })();
 // The year to show: the one from your Letterboxd export if there is one, else the first time it was shown.
 const yearShown = (x) => x.lbYear || x.year || "";
-const PERSONAL_FIELDS = ["status", "addedAt", "seenAt", "myRating", "review", "lbYear", "suggested", "importKey", "tags", "where", "note", "progress", "updatedAt", "exported", "newOn", "plan", "planAt"];
+const PERSONAL_FIELDS = ["status", "addedAt", "seenAt", "myRating", "review", "lbYear", "suggested", "importKey", "tags", "where", "note", "progress", "updatedAt", "exported", "newOn", "plan", "planAt", "vinfo"];
 const SHARED_FIELDS = ["interest", "suggestedBy", "suggestedAt", "addedBy", "addedFor"];
 // Only the TMDB data of an item, without anyone's personal or shared fields.
 const baseData = (x) => Object.fromEntries(Object.entries(x).filter(([k]) => !PERSONAL_FIELDS.includes(k) && !SHARED_FIELDS.includes(k)));
@@ -1829,45 +1829,117 @@ document.addEventListener("change", (e) => {
   save("movie", "mine", id, { where: v || deleteField() }).then(() => toast(v ? `Saved: ${v}` : "Place removed"));
 });
 
-// Date, note and comment are saved while you write and when you leave the field, so nothing is lost when the page redraws
-let sheetTimer = null;
-function saveSheetField(el, quiet) {
-  const id = state.open?.id, m = id && get("movie", "mine", id);
-  if (!m || !el?.isConnected) return;
-  let patch = null;
-  if (el.id === "reviewText" || el.id === "noteText") {
-    const k = el.id === "reviewText" ? "review" : "note", v = el.value.trim();
-    if (v !== (m[k] || "")) patch = { [k]: v || deleteField() };
-  } else if (el.id === "seenDate") {
-    const date = el.value.trim();
-    if (!date || date === lastView(m)) return;
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || isNaN(new Date(date + "T12:00:00")) || date > todayISO()) return toast("Write the date as YYYY-MM-DD, for example 2026-01-25");
-    const views = m.views?.length ? [...m.views] : [];
-    if (views.length) views[views.length - 1] = date; else views.push(date);
-    views.sort();
-    patch = { views, seenAt: new Date(views[views.length - 1] + "T12:00:00").getTime() };
+// ---------- Viewings ----------
+// Every viewing has its own date, rating, place, note and comment. The latest one's are kept on the movie itself
+// (myRating, where, note, review), which cards, statistics and search use. Earlier ones are in vinfo, by date.
+const VFIELDS = [["r", "myRating"], ["where", "where"], ["note", "note"], ["review", "review"]];
+const viewDates = (m) => (m.views?.length ? [...m.views] : m.seenAt ? [new Date(m.seenAt).toLocaleDateString("sv-SE")] : []).sort();
+function viewingsOf(m) {
+  const dates = viewDates(m);
+  return dates.map((date, i) => i === dates.length - 1
+    ? { date, ...Object.fromEntries(VFIELDS.map(([k, f]) => [k, m[f] || ""])) }
+    : { date, r: "", where: "", note: "", review: "", ...(m.vinfo?.[date] || {}) });
+}
+// The fields for a list of viewings; empty ones are left out (viewingsPatch removes them from the movie)
+function viewingsFields(vs) {
+  vs = [...vs].sort((a, b) => a.date.localeCompare(b.date));
+  const last = vs[vs.length - 1];
+  const out = { views: vs.map((v) => v.date), seenAt: new Date(last.date + "T12:00:00").getTime() };
+  for (const [k, f] of VFIELDS) if (last[k]) out[f] = last[k];
+  const info = {};
+  for (const v of vs.slice(0, -1)) {
+    const o = Object.fromEntries(VFIELDS.map(([k]) => [k, v[k]]).filter(([, x]) => x));
+    if (Object.keys(o).length) info[v.date] = o;
   }
-  if (!patch) return;
-  save("movie", "mine", id, patch).then(() => { if (!quiet) toast("Saved"); });
+  if (Object.keys(info).length) out.vinfo = info;
+  return out;
 }
-function flushSheet() {
-  if (!sheetTimer) return;
-  clearTimeout(sheetTimer); sheetTimer = null;
-  ["reviewText", "noteText"].forEach((x) => saveSheetField($("#" + x), true));
+function viewingsPatch(vs) {
+  const out = viewingsFields(vs);
+  for (const f of [...VFIELDS.map(([, f]) => f), "vinfo"]) if (!(f in out)) out[f] = deleteField();
+  return out;
 }
-document.addEventListener("input", (e) => {
-  if (e.target.id !== "reviewText" && e.target.id !== "noteText") return;
-  clearTimeout(sheetTimer);
-  sheetTimer = setTimeout(() => { sheetTimer = null; saveSheetField(e.target, true); }, 700);
+function viewingsHtml(m) {
+  const vs = viewingsOf(m);
+  return `<ul class="views">${vs.map((v, i) => [v, i]).reverse().map(([v, i]) => `<li><button data-action="vEdit" data-i="${i}">
+    <span class="vhead"><b>${fmtSeen(new Date(v.date + "T12:00:00").getTime())}</b>${v.r ? `<span class="vstars">${starText(v.r)}</span>` : ""}${v.where ? `<span class="muted">${esc(v.where)}</span>` : ""}${v.note ? `<span class="muted">${esc(v.note)}</span>` : ""}</span>
+    ${v.review ? `<span class="vrev">${esc(v.review)}</span>` : ""}</button></li>`).join("")}</ul>`;
+}
+
+// The viewing window: add a viewing (Mark as seen, Seen it again) or change one. It lives outside the page,
+// so nothing you write is lost when the page redraws. Nothing is saved until you press Add or Save.
+let vdlg = null; // { id, i (null = new), r }
+function placesUsed() {
+  return [...new Set(list("movie", "mine").flatMap((m) => [m.where, ...Object.values(m.vinfo || {}).map((x) => x.where)]).filter(Boolean))].sort((a, b) => a.localeCompare(b, "sv"));
+}
+function vStarsHtml(r) {
+  return [1, 2, 3, 4, 5].map((n) => `<button type="button" class="star ${r >= n ? "full" : r >= n - 0.5 ? "half" : ""}" data-vd="star" data-n="${n}" aria-label="${n} stars">★</button>`).join("");
+}
+function openViewing(id, i = null) {
+  const m = get("movie", "mine", id);
+  if (!m) return;
+  const seen = m.status === "seen", v = i == null ? { date: "", r: 0, where: "", note: "", review: "" } : viewingsOf(m)[i];
+  vdlg = { id, i, r: v.r || 0 };
+  const places = placesUsed();
+  let el = $("#vdlg");
+  if (!el) { el = document.createElement("div"); el.id = "vdlg"; el.className = "vdlg"; document.body.append(el); }
+  el.innerHTML = `<form class="vbox" id="vform" autocomplete="off">
+    <h3>${esc(m.title)}</h3>
+    <label class="field-label" for="vDate">Date</label>
+    <input id="vDate" type="date" required max="${todayISO()}" value="${esc(v.date)}">
+    <label class="field-label">Rating</label>
+    <div class="rate" id="vStars">${vStarsHtml(vdlg.r)}</div>
+    <label class="field-label" for="vWhere">Where did you watch it?</label>
+    <select id="vWhere" class="field"><option value="">Not set</option>${places.map((w) => `<option ${w === v.where ? "selected" : ""}>${esc(w)}</option>`).join("")}${v.where && !places.includes(v.where) ? `<option selected>${esc(v.where)}</option>` : ""}<option value="__new">New place…</option></select>
+    <input id="vWhereNew" hidden placeholder="Name of the new place">
+    <label class="field-label" for="vNote">Note</label>
+    <input id="vNote" value="${esc(v.note)}" placeholder="Note">
+    ${v.note ? "" : `<button type="button" class="chip small" data-vd="gff">Use ${esc(nextGffNote())}</button>`}
+    <label class="field-label" for="vReview">Comment</label>
+    <textarea id="vReview" rows="${v.review ? Math.min(10, 3 + Math.floor(v.review.length / 60)) : 3}" placeholder="Write a comment…">${esc(v.review)}</textarea>
+    <div class="vbtns"><button class="btn primary" type="submit">${i == null ? "Add" : "Save"}</button><button class="btn" type="button" data-vd="close">Cancel</button>
+    ${i != null && seen && viewDates(m).length > 1 ? `<button class="btn vrm" type="button" data-vd="remove">Remove</button>` : ""}</div>
+  </form>`;
+  el.hidden = false;
+}
+function closeViewing() { vdlg = null; const el = $("#vdlg"); if (el) { el.hidden = true; el.innerHTML = ""; } }
+document.addEventListener("click", (e) => {
+  const t = e.target.closest("[data-vd]");
+  if (!t || !vdlg) return;
+  const a = t.dataset.vd;
+  if (a === "close") return closeViewing();
+  if (a === "star") { const n = Number(t.dataset.n), r = vdlg.r; vdlg.r = r === n ? n - 0.5 : r === n - 0.5 ? 0 : n; $("#vStars").innerHTML = vStarsHtml(vdlg.r); return; }
+  if (a === "gff") { $("#vNote").value = nextGffNote(); t.remove(); return; }
+  if (a === "remove") {
+    const m = get("movie", "mine", vdlg.id), vs = viewingsOf(m);
+    if (!confirm(`Remove the viewing ${fmtSeen(new Date(vs[vdlg.i].date + "T12:00:00").getTime())}?`)) return;
+    vs.splice(vdlg.i, 1);
+    save("movie", "mine", vdlg.id, viewingsPatch(vs)).then(() => toast("Viewing removed"));
+    closeViewing();
+  }
 });
 document.addEventListener("change", (e) => {
-  if (!["reviewText", "noteText", "seenDate"].includes(e.target.id)) return;
-  clearTimeout(sheetTimer); sheetTimer = null;
-  saveSheetField(e.target);
+  if (e.target.id !== "vWhere") return;
+  const n = $("#vWhereNew"); n.hidden = e.target.value !== "__new"; if (!n.hidden) n.focus();
 });
-// Any button press first saves what you are writing
-document.addEventListener("click", (e) => { if (e.target.closest("[data-action]")) flushSheet(); }, true);
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flushSheet(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && vdlg) { e.stopPropagation(); closeViewing(); } }, true);
+document.addEventListener("submit", (e) => {
+  if (e.target.id !== "vform" || !vdlg) return;
+  e.preventDefault();
+  const m = get("movie", "mine", vdlg.id), date = $("#vDate").value;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date > todayISO()) return toast("Pick a date, today or earlier");
+  const sel = $("#vWhere").value, where = (sel === "__new" ? $("#vWhereNew").value : sel).trim();
+  const v = { date, r: vdlg.r || "", where, note: $("#vNote").value.trim(), review: $("#vReview").value.trim() };
+  const seen = m.status === "seen", vs = seen ? viewingsOf(m) : [];
+  if (vs.some((x, i) => x.date === date && i !== vdlg.i)) return toast("You already have a viewing that day");
+  const isNew = vdlg.i == null;
+  if (isNew) vs.push(v); else vs[vdlg.i] = v;
+  const patch = viewingsPatch(vs);
+  if (!seen) patch.status = "seen";
+  if (isNew) patch.rewatch = deleteField();
+  save("movie", "mine", vdlg.id, patch).then(() => toast(!seen ? "Marked as seen" : isNew ? `Seen ${vs.length} times` : "Saved"));
+  closeViewing();
+});
 
 function renderSheet() {
   const el = $("#sheet");
@@ -1902,29 +1974,18 @@ function renderSheet() {
       ? `<div class="block-label">My stuff</div><div class="seg">${STATUS_BTNS.tv.map(([k, l]) => `<button class="${mine.status === k ? "on" : ""}" data-action="status" data-scope="mine" data-s="${k}">${l}</button>`).join("")}</div>${mine.status === "want" ? myInterestRow(kind, mine) : ""}`
       : `<p class="muted small">You watch this together, so episodes are shared below.</p>`;
   } else if (mine.status !== "seen") {
-    myBlock = `${myInterestRow(kind, mine)}<button class="btn primary wide" data-action="seen">✓ Mark as seen</button>`;
+    myBlock = `${myInterestRow(kind, mine)}<button class="btn primary wide" data-action="vAdd">✓ Mark as seen</button>`;
   } else {
     const together = ours?.status === "seen";
     myBlock = `
       <section>
         <h3>${mine.seenAt ? `You saw it ${fmtSeen(mine.seenAt)}` : "You have seen it"} <button class="btn link small" data-action="unseen">Not seen</button></h3>
         ${mine.runtime && mine.runtime <= SHORT_MAX ? `<button class="btn link small" data-action="shortMove" data-id="${mine.tmdbId}">This is a short: move to Shorts</button>` : ""}
-        ${mine.views?.length > 1 ? `<p class="muted small">Seen ${mine.views.length} times: ${mine.views.map((d) => fmtSeen(new Date(d + "T12:00:00").getTime())).join(", ")}</p>` : ""}
-        <button class="btn link small" data-action="seenAgain">＋ Seen it again today</button>
+        ${viewingsHtml(mine)}
+        <button class="btn link small" data-action="vAdd">＋ Seen it again</button>
         ${mine.rewatch
           ? `<p class="small">On your watchlist to watch again. <button class="btn link small" data-action="rewatch" data-v="0">Remove</button></p>`
           : `<button class="btn link small" data-action="rewatch" data-v="1">＋ Put it on my watchlist again</button>`}
-        ${movieStars(mine.myRating || 0)}
-        <p class="muted small">Tap a star to rate. Tap it again for half a star.</p>
-        <label class="field-label" for="seenDate">${mine.views?.length > 1 ? "Date of the latest viewing" : "When did you see it?"}</label>
-        <input id="seenDate" inputmode="numeric" placeholder="YYYY-MM-DD" pattern="\\d{4}-\\d{2}-\\d{2}" value="${esc(lastView(mine) || "")}" autocomplete="off">
-        <label class="field-label" for="whereText">Where did you watch it?</label>
-        ${whereField(mine.where)}
-        <label class="field-label" for="noteText">Note <span class="muted">(for example GFF2026#21 if you saw it at the festival)</span></label>
-        <input id="noteText" value="${esc(mine.note || "")}" placeholder="Note" autocomplete="off">
-        ${!mine.note ? `<button class="chip small" data-action="useGffNumber">Use ${esc(nextGffNote())}</button>` : ""}
-        <label class="field-label" for="reviewText">Comment</label>
-        <textarea id="reviewText" rows="${mine.review ? Math.min(10, 3 + Math.floor(mine.review.length / 60)) : 3}" placeholder="Write a comment…">${esc(mine.review || "")}</textarea>
         ${together
           ? `<p class="small">Watched together with ${esc(others || "someone")}. <button class="btn link small" data-action="togetherUnseen">Undo</button></p>`
           : `<button class="btn wide" data-action="seenTogether">${icon("users", 18)} We watched it together</button>`}
@@ -2829,7 +2890,7 @@ function renderGff() {
 // A movie matched to the wrong TMDB title (often from the import): everything you added moves to the right one.
 const wrongState = { id: null, results: null };
 // Fields that are yours, not TMDB's. They follow the movie to the right title.
-const MOVE_MINE = ["notShort", "status", "addedAt", "seenAt", "myRating", "review", "tags", "where", "note", "views", "rewatch", "myInterest", "exported", "updatedAt", "plan", "planAt"];
+const MOVE_MINE = ["notShort", "status", "addedAt", "seenAt", "myRating", "review", "tags", "where", "note", "views", "vinfo", "rewatch", "myInterest", "exported", "updatedAt", "plan", "planAt"];
 function wrongMovieHtml(m) {
   if (wrongState.id !== String(m.tmdbId)) return `<p class="small"><button class="btn link small" data-action="wrongOpen">Wrong movie?</button></p>`;
   const r = wrongState.results;
@@ -2855,6 +2916,12 @@ async function replaceMovie(oldId, newId, ask = true) {
     for (const k of Object.keys(keep)) if (there[k] != null && k !== "views" && !(k === "status" && keep.status === "seen")) delete keep[k];
     const views = [...new Set([...(there.views || []), ...(old.views || [])])].sort();
     if (views.length) keep.views = views;
+    if (there.status === "seen" && old.status === "seen") {
+      // Both seen: every viewing keeps its own rating, place, note and comment
+      const byDate = new Map(viewingsOf(old).map((v) => [v.date, v]));
+      viewingsOf(there).forEach((v) => byDate.set(v.date, { ...byDate.get(v.date), ...Object.fromEntries(Object.entries(v).filter(([, x]) => x)) }));
+      Object.assign(keep, viewingsFields([...byDate.values()]));
+    }
   }
   await setDoc(ref("movie", "mine", newId), { ...(there || {}), ...baseData(d), ...keep });
   // The shared copy, if there is one, moves too
@@ -3411,11 +3478,11 @@ async function moveToShorts(id, ask = true) {
   const m = get("movie", "mine", String(id)) || list("movie", "mine").find((x) => String(x.tmdbId) === String(id));
   if (!m) return;
   if (ask && !confirm(`Move ${m.title} to Shorts? It is removed from your movies, so it no longer counts in your movie statistics.`)) return;
-  const dates = (m.views?.length ? m.views : [lastView(m) || todayISO()]);
+  const vs = viewDates(m).length ? viewingsOf(m) : [{ date: todayISO(), r: m.myRating, where: m.where, note: m.note, review: m.review }];
   const country = m.country ? shortCountry(m.country) : null;
-  for (const date of dates) {
-    await putShort({ title: m.title, date, runtime: m.runtime || null, year: yearNum(m) ? String(yearNum(m)) : null, country,
-      where: m.where || null, rating: m.myRating || null, note: m.note || null, comment: m.review || null, tmdbId: m.tmdbId }, null, [m.originalTitle]);
+  for (const v of vs) {
+    await putShort({ title: m.title, date: v.date, runtime: m.runtime || null, year: yearNum(m) ? String(yearNum(m)) : null, country,
+      where: v.where || null, rating: v.r || null, note: v.note || null, comment: v.review || null, tmdbId: m.tmdbId }, null, [m.originalTitle]);
   }
   await deleteDoc(ref("movie", "mine", m.tmdbId));
   if (state.open?.kind === "movie" && String(state.open.id) === String(m.tmdbId)) closeSheet();
@@ -3424,7 +3491,7 @@ async function moveToShorts(id, ask = true) {
 
 // ---------- Exports ----------
 // "New since": viewings dated after the date you choose (by default, the day you last exported that way).
-// "Everything": all viewings. Rating, place, note and comment belong to the movie, so they go on its latest viewing.
+// "Everything": all viewings, each with its own rating, place, note and comment.
 const EXPORT_START = "2026-11-26"; // the day your sheet and Letterboxd were imported
 const lastExport = (k) => state.users[state.user.uid]?.exports?.[k] || EXPORT_START;
 // Each exported viewing is remembered on the movie (exported.sheet / exported.lb), so "New" never repeats
@@ -3433,11 +3500,10 @@ function exportRows(from, k) {
   const rows = [];
   for (const m of list("movie", "mine")) {
     if (m.status !== "seen") continue;
-    const dates = (m.views?.length ? [...m.views] : m.seenAt ? [new Date(m.seenAt).toLocaleDateString("sv-SE")] : []).sort();
     const done = new Set(k ? m.exported?.[k] || [] : []);
-    dates.forEach((d, i) => {
-      if (from && (d < from || done.has(d))) return;
-      rows.push({ m, date: d, rewatch: i > 0, latest: i === dates.length - 1 });
+    viewingsOf(m).forEach((v, i) => {
+      if (from && (v.date < from || done.has(v.date))) return;
+      rows.push({ m, v, date: v.date, rewatch: i > 0 });
     });
   }
   return rows.sort((a, b) => a.date.localeCompare(b.date) || a.m.title.localeCompare(b.m.title));
@@ -3449,18 +3515,18 @@ const longDate = (d) => { const x = new Date(d + "T12:00:00"); return `${x.getDa
 const hmm = (min) => (min ? `${Math.floor(min / 60)}:${String(min % 60).padStart(2, "0")}` : "");
 function sheetLines(rows) {
   const clean = (v) => String(v ?? "").replace(/[\t\n\r]+/g, " ").trim();
-  return rows.map(({ m, date, latest }) => {
+  return rows.map(({ m, v, date }) => {
     const g = (m.genres || []).map((x) => IMDB_GENRE[x] ?? x).filter(Boolean).slice(0, 3);
     return [m.title, SHEET_COUNTRY[m.country] || (m.country ? countryName(m.country) : ""), yearShown(m), g[0], g[1], g[2], hmm(m.runtime),
-      latest ? m.where : "", longDate(date), m.myRating ? Math.round(m.myRating * 2) : "", latest ? m.note : ""].map(clean).join("\t");
+      v.where, longDate(date), v.r ? Math.round(v.r * 2) : "", v.note].map(clean).join("\t");
   });
 }
 function letterboxdCsv(rows) {
   const q = (v) => { const t = String(v ?? ""); return /[",\n\r]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
   const head = "Title,Year,tmdbID,WatchedDate,Rating,Rewatch,Review";
-  return [head, ...rows.map(({ m, date, rewatch, latest }) => {
-    const review = latest ? [m.note, m.review].filter(Boolean).join("\n\n") : "";
-    return [m.title, yearShown(m), m.tmdbId, date, m.myRating || "", rewatch ? "true" : "false", review].map(q).join(",");
+  return [head, ...rows.map(({ m, v, date, rewatch }) => {
+    const review = [v.note, v.review].filter(Boolean).join("\n\n");
+    return [m.title, yearShown(m), m.tmdbId, date, v.r || "", rewatch ? "true" : "false", review].map(q).join(",");
   })].join("\n");
 }
 function saveFile(name, text, type) {
@@ -3703,7 +3769,7 @@ document.addEventListener("click", async (e) => {
     case "importStart": return runImport();
     case "importApply": return applyImport();
     case "importReset": Object.assign(imp, { items: null, details: null, shorts: null, shortsDone: 0, fixes: null, fixesDone: null, fixesFailed: 0, phase: "idle", plan: null }); return renderImport();
-    case "useGffNumber": { const el = $("#noteText"); if (el) { el.value = nextGffNote(); saveSheetField(el); el.focus(); } t.remove(); return; }
+    case "useGffNumber": { const el = $("#noteText"); if (el) { el.value = nextGffNote(); el.focus(); } t.remove(); return; }
     case "saveReview": {
       const text = $("#reviewText")?.value.trim() || "";
       const sel = $("#whereSel")?.value || "";
@@ -3930,7 +3996,8 @@ document.addEventListener("click", async (e) => {
     case "resetEp": return save(kind, t.dataset.scope, id, { progress: { s: 0, e: 0 } });
 
     // Movies
-    case "seen": return save("movie", "mine", id, { status: "seen", seenAt: Date.now(), views: [todayISO()] }).then(() => toast("Marked as seen. Rate it if you like!"));
+    case "seen": case "vAdd": return openViewing(id);
+    case "vEdit": return openViewing(id, Number(t.dataset.i));
     case "seenAgain": {
       const m = get("movie", "mine", id);
       const views = [...(m.views?.length ? m.views : m.seenAt ? [new Date(m.seenAt).toLocaleDateString("sv-SE")] : []), todayISO()];
@@ -3943,7 +4010,7 @@ document.addEventListener("click", async (e) => {
       // Undo a logging: back to the watchlist, and everything you logged about the viewing is removed
       const m = get("movie", "mine", id);
       if (!confirm(`Mark ${m.title} as not seen? The date, rating, place, note and comment are removed.`)) return;
-      return save("movie", "mine", id, { status: "want", seenAt: deleteField(), myRating: deleteField(), views: deleteField(), where: deleteField(), note: deleteField(), review: deleteField() });
+      return save("movie", "mine", id, { status: "want", seenAt: deleteField(), myRating: deleteField(), views: deleteField(), vinfo: deleteField(), where: deleteField(), note: deleteField(), review: deleteField() });
     }
     case "statsScope": statsState.scope = t.dataset.s; try { localStorage.setItem("stats-scope", t.dataset.s); } catch {} return render();
     case "dismissEps": {
