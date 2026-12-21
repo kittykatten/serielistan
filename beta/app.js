@@ -84,7 +84,7 @@ if (!configured) {
 }
 
 // Keep in step with VERSION in sw.js. Shown in the menu so you can check you have the latest.
-const APP_VERSION = "v1.6 beta (v88)";
+const APP_VERSION = "v1.6 beta (v89)";
 
 // Look for a new version on every start and when the app comes back to the foreground.
 // When a new service worker takes over, reload once so the new files are used.
@@ -1829,6 +1829,46 @@ document.addEventListener("change", (e) => {
   save("movie", "mine", id, { where: v || deleteField() }).then(() => toast(v ? `Saved: ${v}` : "Place removed"));
 });
 
+// Date, note and comment are saved while you write and when you leave the field, so nothing is lost when the page redraws
+let sheetTimer = null;
+function saveSheetField(el, quiet) {
+  const id = state.open?.id, m = id && get("movie", "mine", id);
+  if (!m || !el?.isConnected) return;
+  let patch = null;
+  if (el.id === "reviewText" || el.id === "noteText") {
+    const k = el.id === "reviewText" ? "review" : "note", v = el.value.trim();
+    if (v !== (m[k] || "")) patch = { [k]: v || deleteField() };
+  } else if (el.id === "seenDate") {
+    const date = el.value.trim();
+    if (!date || date === lastView(m)) return;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || isNaN(new Date(date + "T12:00:00")) || date > todayISO()) return toast("Write the date as YYYY-MM-DD, for example 2026-01-25");
+    const views = m.views?.length ? [...m.views] : [];
+    if (views.length) views[views.length - 1] = date; else views.push(date);
+    views.sort();
+    patch = { views, seenAt: new Date(views[views.length - 1] + "T12:00:00").getTime() };
+  }
+  if (!patch) return;
+  save("movie", "mine", id, patch).then(() => { if (!quiet) toast("Saved"); });
+}
+function flushSheet() {
+  if (!sheetTimer) return;
+  clearTimeout(sheetTimer); sheetTimer = null;
+  ["reviewText", "noteText"].forEach((x) => saveSheetField($("#" + x), true));
+}
+document.addEventListener("input", (e) => {
+  if (e.target.id !== "reviewText" && e.target.id !== "noteText") return;
+  clearTimeout(sheetTimer);
+  sheetTimer = setTimeout(() => { sheetTimer = null; saveSheetField(e.target, true); }, 700);
+});
+document.addEventListener("change", (e) => {
+  if (!["reviewText", "noteText", "seenDate"].includes(e.target.id)) return;
+  clearTimeout(sheetTimer); sheetTimer = null;
+  saveSheetField(e.target);
+});
+// Any button press first saves what you are writing
+document.addEventListener("click", (e) => { if (e.target.closest("[data-action]")) flushSheet(); }, true);
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flushSheet(); });
+
 function renderSheet() {
   const el = $("#sheet");
   if (!state.open) return;
@@ -1885,7 +1925,6 @@ function renderSheet() {
         ${!mine.note ? `<button class="chip small" data-action="useGffNumber">Use ${esc(nextGffNote())}</button>` : ""}
         <label class="field-label" for="reviewText">Comment</label>
         <textarea id="reviewText" rows="${mine.review ? Math.min(10, 3 + Math.floor(mine.review.length / 60)) : 3}" placeholder="Write a comment…">${esc(mine.review || "")}</textarea>
-        <button class="btn small" data-action="saveReview">Save</button>
         ${together
           ? `<p class="small">Watched together with ${esc(others || "someone")}. <button class="btn link small" data-action="togetherUnseen">Undo</button></p>`
           : `<button class="btn wide" data-action="seenTogether">${icon("users", 18)} We watched it together</button>`}
@@ -3664,7 +3703,7 @@ document.addEventListener("click", async (e) => {
     case "importStart": return runImport();
     case "importApply": return applyImport();
     case "importReset": Object.assign(imp, { items: null, details: null, shorts: null, shortsDone: 0, fixes: null, fixesDone: null, fixesFailed: 0, phase: "idle", plan: null }); return renderImport();
-    case "useGffNumber": { const el = $("#noteText"); if (el) { el.value = nextGffNote(); el.focus(); } t.remove(); return; }
+    case "useGffNumber": { const el = $("#noteText"); if (el) { el.value = nextGffNote(); saveSheetField(el); el.focus(); } t.remove(); return; }
     case "saveReview": {
       const text = $("#reviewText")?.value.trim() || "";
       const sel = $("#whereSel")?.value || "";
