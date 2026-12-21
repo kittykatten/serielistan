@@ -84,7 +84,7 @@ if (!configured) {
 }
 
 // Keep in step with VERSION in sw.js. Shown in the menu so you can check you have the latest.
-const APP_VERSION = "v1.6 beta (v90)";
+const APP_VERSION = "v1.6 beta (v91)";
 
 // Look for a new version on every start and when the app comes back to the foreground.
 // When a new service worker takes over, reload once so the new files are used.
@@ -398,7 +398,7 @@ const languageName = (() => {
 })();
 // The year to show: the one from your Letterboxd export if there is one, else the first time it was shown.
 const yearShown = (x) => x.lbYear || x.year || "";
-const PERSONAL_FIELDS = ["status", "addedAt", "seenAt", "myRating", "review", "lbYear", "suggested", "importKey", "tags", "where", "note", "progress", "updatedAt", "exported", "newOn", "plan", "planAt", "vinfo"];
+const PERSONAL_FIELDS = ["status", "addedAt", "seenAt", "myRating", "review", "lbYear", "suggested", "importKey", "tags", "where", "note", "progress", "updatedAt", "exported", "newOn", "plan", "planAt", "vinfo", "together"];
 const SHARED_FIELDS = ["interest", "suggestedBy", "suggestedAt", "addedBy", "addedFor"];
 // Only the TMDB data of an item, without anyone's personal or shared fields.
 const baseData = (x) => Object.fromEntries(Object.entries(x).filter(([k]) => !PERSONAL_FIELDS.includes(k) && !SHARED_FIELDS.includes(k)));
@@ -1221,8 +1221,9 @@ function card(kind, x, scope, { skip = false, label = null } = {}) {
       ${n ? `<div class="muted small">${timeLeft(x)}</div>` : ""}`;
   } else if (isDone(kind, x)) {
     if (kind === "movie") {
-      const together = scope === "mine" && get("movie", "ours", id)?.status === "seen";
-      extra += `<div class="small">${x.myRating && scope === "mine" ? `<span class="stars">${starText(x.myRating)}</span> ` : ""}<span class="muted">${scope === "ours" ? "Watched together" : "Seen"}${x.seenAt ? ` ${fmtSeen(x.seenAt)}` : ""}${x.where && scope === "mine" ? ` · ${esc(x.where)}` : ""}${together ? " · together" : ""}</span></div>`;
+      // Together on the latest viewing (or marked together before viewings had it)
+      const together = scope === "mine" && (x.together || (get("movie", "ours", id)?.status === "seen" && !viewingsOf(x).some((v) => v.w)));
+      extra += `<div class="small">${x.myRating && scope === "mine" ? `<span class="stars">${starText(x.myRating)}</span> ` : ""}<span class="muted">${scope === "ours" ? "Watched together" : viewDates(x).length > 1 ? "Last seen" : "Seen"}${x.seenAt ? ` ${fmtSeen(x.seenAt)}` : ""}${x.where && scope === "mine" ? ` · ${esc(x.where)}` : ""}${together ? " · together" : ""}</span></div>`;
     } else {
       extra += `<div class="muted small">${STATUS[x.status]}${x.status === "done" && !x.ended && x.nextAir ? ` · new season ${fmtDate(x.nextAir.date)}` : ""}</div>`;
     }
@@ -1832,13 +1833,13 @@ document.addEventListener("change", (e) => {
 // ---------- Viewings ----------
 // Every viewing has its own date, rating, place, note and comment. The latest one's are kept on the movie itself
 // (myRating, where, note, review), which cards, statistics and search use. Earlier ones are in vinfo, by date.
-const VFIELDS = [["r", "myRating"], ["where", "where"], ["note", "note"], ["review", "review"]];
+const VFIELDS = [["r", "myRating"], ["where", "where"], ["note", "note"], ["review", "review"], ["w", "together"]];
 const viewDates = (m) => (m.views?.length ? [...m.views] : m.seenAt ? [new Date(m.seenAt).toLocaleDateString("sv-SE")] : []).sort();
 function viewingsOf(m) {
   const dates = viewDates(m);
   return dates.map((date, i) => i === dates.length - 1
     ? { date, ...Object.fromEntries(VFIELDS.map(([k, f]) => [k, m[f] || ""])) }
-    : { date, r: "", where: "", note: "", review: "", ...(m.vinfo?.[date] || {}) });
+    : { date, r: "", where: "", note: "", review: "", w: "", ...(m.vinfo?.[date] || {}) });
 }
 // The fields for a list of viewings; empty ones are left out (viewingsPatch removes them from the movie)
 function viewingsFields(vs) {
@@ -1862,7 +1863,7 @@ function viewingsPatch(vs) {
 function viewingsHtml(m) {
   const vs = viewingsOf(m);
   return `<ul class="views">${vs.map((v, i) => [v, i]).reverse().map(([v, i]) => `<li><button data-action="vEdit" data-i="${i}">
-    <span class="vhead"><b>${fmtSeen(new Date(v.date + "T12:00:00").getTime())}</b>${v.r ? `<span class="vstars">${starText(v.r)}</span>` : ""}${v.where ? `<span class="muted">${esc(v.where)}</span>` : ""}${v.note ? `<span class="muted">${esc(v.note)}</span>` : ""}</span>
+    <span class="vhead"><b>${fmtSeen(new Date(v.date + "T12:00:00").getTime())}</b>${v.r ? `<span class="vstars">${starText(v.r)}</span>` : ""}${v.where ? `<span class="muted">${esc(v.where)}</span>` : ""}${v.note ? `<span class="muted">${esc(v.note)}</span>` : ""}${v.w ? `<span class="muted">with ${esc(otherNames() || "someone")}</span>` : ""}</span>
     ${v.review ? `<span class="vrev">${esc(v.review)}</span>` : ""}</button></li>`).join("")}</ul>`;
 }
 
@@ -1878,8 +1879,8 @@ function vStarsHtml(r) {
 function openViewing(id, i = null) {
   const m = get("movie", "mine", id);
   if (!m) return;
-  const seen = m.status === "seen", v = i == null ? { date: "", r: 0, where: "", note: "", review: "" } : viewingsOf(m)[i];
-  vdlg = { id, i, r: v.r || 0 };
+  const seen = m.status === "seen", v = i == null ? { date: "", r: 0, where: "", note: "", review: "", w: "" } : viewingsOf(m)[i];
+  vdlg = { id, i, r: v.r || 0, w: !!v.w };
   const places = placesUsed();
   let el = $("#vdlg");
   if (!el) { el = document.createElement("div"); el.id = "vdlg"; el.className = "vdlg"; document.body.append(el); }
@@ -1887,6 +1888,7 @@ function openViewing(id, i = null) {
     <h3>${esc(m.title)}</h3>
     <label class="field-label" for="vDate">Date</label>
     <input id="vDate" type="date" required max="${todayISO()}" value="${esc(v.date)}">
+    ${otherNames() ? `<button type="button" class="chip vwith ${vdlg.w ? "on" : ""}" data-vd="with" aria-pressed="${vdlg.w}">${icon("users", 14)} With ${esc(otherNames())}</button>` : ""}
     <label class="field-label">Rating</label>
     <div class="rate" id="vStars">${vStarsHtml(vdlg.r)}</div>
     <label class="field-label" for="vWhere">Where did you watch it?</label>
@@ -1902,6 +1904,21 @@ function openViewing(id, i = null) {
   </form>`;
   el.hidden = false;
 }
+// Our stuff follows: seen together on the latest viewing you saw together. Untick the last one and it goes back,
+// but only when it was a viewing here that marked it (not when it was marked from Our stuff).
+async function oursFollowsViewings(id, before, vs) {
+  const m = get("movie", "mine", id), ours = get("movie", "ours", id), uid = state.user.uid;
+  const tw = vs.filter((v) => v.w).map((v) => v.date).sort();
+  try {
+    if (tw.length) {
+      const when = new Date(tw[tw.length - 1] + "T12:00:00").getTime();
+      if (ours) { if (ours.status !== "seen" || ours.seenAt !== when) await updateDoc(ref("movie", "ours", id), { status: "seen", seenAt: when, [`addedFor.${uid}`]: true, stars: deleteField() }); }
+      else await setDoc(ref("movie", "ours", id), { ...baseData(m), status: "seen", seenAt: when, interest: {}, suggestedBy: uid, suggestedAt: Date.now(), addedFor: { [uid]: true } });
+    } else if (before.some((v) => v.w) && ours?.status === "seen") {
+      await updateDoc(ref("movie", "ours", id), { status: "want", seenAt: deleteField() });
+    }
+  } catch (err) { toast("Could not save: " + err.message); }
+}
 function closeViewing() { vdlg = null; const el = $("#vdlg"); if (el) { el.hidden = true; el.innerHTML = ""; } }
 document.addEventListener("click", (e) => {
   const t = e.target.closest("[data-vd]");
@@ -1910,11 +1927,13 @@ document.addEventListener("click", (e) => {
   if (a === "close") return closeViewing();
   if (a === "star") { const n = Number(t.dataset.n), r = vdlg.r; vdlg.r = r === n ? n - 0.5 : r === n - 0.5 ? 0 : n; $("#vStars").innerHTML = vStarsHtml(vdlg.r); return; }
   if (a === "gff") { $("#vNote").value = nextGffNote(); t.remove(); return; }
+  if (a === "with") { vdlg.w = !vdlg.w; t.classList.toggle("on", vdlg.w); t.setAttribute("aria-pressed", vdlg.w); return; }
   if (a === "remove") {
     const m = get("movie", "mine", vdlg.id), vs = viewingsOf(m);
     if (!confirm(`Remove the viewing ${fmtSeen(new Date(vs[vdlg.i].date + "T12:00:00").getTime())}?`)) return;
+    const id = vdlg.id, before = viewingsOf(m);
     vs.splice(vdlg.i, 1);
-    save("movie", "mine", vdlg.id, viewingsPatch(vs)).then(() => toast("Viewing removed"));
+    save("movie", "mine", id, viewingsPatch(vs)).then(() => { toast("Viewing removed"); oursFollowsViewings(id, before, vs); });
     closeViewing();
   }
 });
@@ -1929,7 +1948,7 @@ document.addEventListener("submit", (e) => {
   const m = get("movie", "mine", vdlg.id), date = $("#vDate").value;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date > todayISO()) return toast("Pick a date, today or earlier");
   const sel = $("#vWhere").value, where = (sel === "__new" ? $("#vWhereNew").value : sel).trim();
-  const v = { date, r: vdlg.r || "", where, note: $("#vNote").value.trim(), review: $("#vReview").value.trim() };
+  const v = { date, r: vdlg.r || "", where, note: $("#vNote").value.trim(), review: $("#vReview").value.trim(), w: vdlg.w || "" };
   const seen = m.status === "seen", vs = seen ? viewingsOf(m) : [];
   if (vs.some((x, i) => x.date === date && i !== vdlg.i)) return toast("You already have a viewing that day");
   const isNew = vdlg.i == null;
@@ -1937,7 +1956,8 @@ document.addEventListener("submit", (e) => {
   const patch = viewingsPatch(vs);
   if (!seen) patch.status = "seen";
   if (isNew) patch.rewatch = deleteField();
-  save("movie", "mine", vdlg.id, patch).then(() => toast(!seen ? "Marked as seen" : isNew ? `Seen ${vs.length} times` : "Saved"));
+  const id = vdlg.id, before = seen ? viewingsOf(m) : [];
+  save("movie", "mine", id, patch).then(() => { toast(!seen ? "Marked as seen" : isNew ? `Seen ${vs.length} times` : "Saved"); oursFollowsViewings(id, before, vs); });
   closeViewing();
 });
 
@@ -1976,19 +1996,17 @@ function renderSheet() {
   } else if (mine.status !== "seen") {
     myBlock = `${myInterestRow(kind, mine)}<button class="btn primary wide" data-action="vAdd">✓ Mark as seen</button>`;
   } else {
-    const together = ours?.status === "seen";
+    const together = ours?.status === "seen" && !viewingsOf(mine).some((v) => v.w);
     myBlock = `
       <section>
-        <h3>${mine.seenAt ? `You saw it ${fmtSeen(mine.seenAt)}` : "You have seen it"} <button class="btn link small" data-action="unseen">Not seen</button></h3>
+        <h3>${mine.seenAt ? `${viewDates(mine).length > 1 ? "You last saw it" : "You saw it"} ${fmtSeen(mine.seenAt)}` : "You have seen it"} <button class="btn link small" data-action="unseen">Not seen</button></h3>
         ${mine.runtime && mine.runtime <= SHORT_MAX ? `<button class="btn link small" data-action="shortMove" data-id="${mine.tmdbId}">This is a short: move to Shorts</button>` : ""}
         ${viewingsHtml(mine)}
         <button class="btn link small" data-action="vAdd">＋ Seen it again</button>
         ${mine.rewatch
           ? `<p class="small">On your watchlist to watch again. <button class="btn link small" data-action="rewatch" data-v="0">Remove</button></p>`
           : `<button class="btn link small" data-action="rewatch" data-v="1">＋ Put it on my watchlist again</button>`}
-        ${together
-          ? `<p class="small">Watched together with ${esc(others || "someone")}. <button class="btn link small" data-action="togetherUnseen">Undo</button></p>`
-          : `<button class="btn wide" data-action="seenTogether">${icon("users", 18)} We watched it together</button>`}
+        ${together ? `<p class="small">Watched together with ${esc(others || "someone")}. <button class="btn link small" data-action="togetherUnseen">Undo</button></p>` : ""}
       </section>`;
   }
 
@@ -2890,7 +2908,7 @@ function renderGff() {
 // A movie matched to the wrong TMDB title (often from the import): everything you added moves to the right one.
 const wrongState = { id: null, results: null };
 // Fields that are yours, not TMDB's. They follow the movie to the right title.
-const MOVE_MINE = ["notShort", "status", "addedAt", "seenAt", "myRating", "review", "tags", "where", "note", "views", "vinfo", "rewatch", "myInterest", "exported", "updatedAt", "plan", "planAt"];
+const MOVE_MINE = ["notShort", "status", "addedAt", "seenAt", "myRating", "review", "tags", "where", "note", "views", "vinfo", "together", "rewatch", "myInterest", "exported", "updatedAt", "plan", "planAt"];
 function wrongMovieHtml(m) {
   if (wrongState.id !== String(m.tmdbId)) return `<p class="small"><button class="btn link small" data-action="wrongOpen">Wrong movie?</button></p>`;
   const r = wrongState.results;

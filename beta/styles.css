@@ -650,3 +650,4 @@ span.ftag { cursor: default; }
 .vbox input[hidden] { display: none; }
 .vbtns { display: flex; gap: 8px; margin-top: 12px; }
 .vbtns .vrm { margin-left: auto; color: #e5484d; }
+.vwith { display: inline-flex; align-items: center; gap: 6px; margin: 12px 0 2px; }
