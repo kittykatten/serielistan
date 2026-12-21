@@ -84,7 +84,7 @@ if (!configured) {
 }
 
 // Keep in step with VERSION in sw.js. Shown in the menu so you can check you have the latest.
-const APP_VERSION = "v1.6 beta (v91)";
+const APP_VERSION = "v1.6 beta (v92)";
 
 // Look for a new version on every start and when the app comes back to the foreground.
 // When a new service worker takes over, reload once so the new files are used.
@@ -1887,7 +1887,8 @@ function openViewing(id, i = null) {
   el.innerHTML = `<form class="vbox" id="vform" autocomplete="off">
     <h3>${esc(m.title)}</h3>
     <label class="field-label" for="vDate">Date</label>
-    <input id="vDate" type="date" required max="${todayISO()}" value="${esc(v.date)}">
+    <div class="vdate"><input id="vDate" inputmode="numeric" placeholder="YYYY-MM-DD" required value="${esc(v.date)}">
+      <button type="button" class="vcal" data-vd="cal" aria-label="Calendar">${icon("calendar", 20)}<input type="date" id="vPick" tabindex="-1" aria-hidden="true" max="${todayISO()}"></button></div>
     ${otherNames() ? `<button type="button" class="chip vwith ${vdlg.w ? "on" : ""}" data-vd="with" aria-pressed="${vdlg.w}">${icon("users", 14)} With ${esc(otherNames())}</button>` : ""}
     <label class="field-label">Rating</label>
     <div class="rate" id="vStars">${vStarsHtml(vdlg.r)}</div>
@@ -1919,12 +1920,26 @@ async function oursFollowsViewings(id, before, vs) {
     }
   } catch (err) { toast("Could not save: " + err.message); }
 }
+// 2026-12-19, 20261219 or 2026 12 19 → 2026-12-19 (null if it is not a real date)
+const fDateIn = (t) => {
+  const x = (t || "").trim().match(/^(\d{4})\D?(\d{1,2})\D?(\d{1,2})$/);
+  if (!x) return null;
+  const d = `${x[1]}-${x[2].padStart(2, "0")}-${x[3].padStart(2, "0")}`;
+  return new Date(d + "T12:00:00").toLocaleDateString("sv-SE") === d ? d : null;
+};
 function closeViewing() { vdlg = null; const el = $("#vdlg"); if (el) { el.hidden = true; el.innerHTML = ""; } }
 document.addEventListener("click", (e) => {
   const t = e.target.closest("[data-vd]");
   if (!t || !vdlg) return;
   const a = t.dataset.vd;
   if (a === "close") return closeViewing();
+  if (a === "cal") {
+    // The browser's calendar, but the date is always shown as YYYY-MM-DD
+    const pick = $("#vPick"), d = fDateIn($("#vDate").value);
+    pick.value = d || "";
+    try { pick.showPicker(); } catch { pick.focus(); pick.click(); }
+    return;
+  }
   if (a === "star") { const n = Number(t.dataset.n), r = vdlg.r; vdlg.r = r === n ? n - 0.5 : r === n - 0.5 ? 0 : n; $("#vStars").innerHTML = vStarsHtml(vdlg.r); return; }
   if (a === "gff") { $("#vNote").value = nextGffNote(); t.remove(); return; }
   if (a === "with") { vdlg.w = !vdlg.w; t.classList.toggle("on", vdlg.w); t.setAttribute("aria-pressed", vdlg.w); return; }
@@ -1938,6 +1953,7 @@ document.addEventListener("click", (e) => {
   }
 });
 document.addEventListener("change", (e) => {
+  if (e.target.id === "vPick") { if (e.target.value) $("#vDate").value = e.target.value; return; }
   if (e.target.id !== "vWhere") return;
   const n = $("#vWhereNew"); n.hidden = e.target.value !== "__new"; if (!n.hidden) n.focus();
 });
@@ -1945,8 +1961,8 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape" && vdlg) { 
 document.addEventListener("submit", (e) => {
   if (e.target.id !== "vform" || !vdlg) return;
   e.preventDefault();
-  const m = get("movie", "mine", vdlg.id), date = $("#vDate").value;
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date > todayISO()) return toast("Pick a date, today or earlier");
+  const m = get("movie", "mine", vdlg.id), date = fDateIn($("#vDate").value);
+  if (!date || date > todayISO()) return toast("Write the date as YYYY-MM-DD, today or earlier");
   const sel = $("#vWhere").value, where = (sel === "__new" ? $("#vWhereNew").value : sel).trim();
   const v = { date, r: vdlg.r || "", where, note: $("#vNote").value.trim(), review: $("#vReview").value.trim(), w: vdlg.w || "" };
   const seen = m.status === "seen", vs = seen ? viewingsOf(m) : [];
