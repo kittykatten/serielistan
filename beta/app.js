@@ -84,7 +84,7 @@ if (!configured) {
 }
 
 // Keep in step with VERSION in sw.js. Shown in the menu so you can check you have the latest.
-const APP_VERSION = "v1.6 beta (v92)";
+const APP_VERSION = "v1.6 beta (v93)";
 
 // Look for a new version on every start and when the app comes back to the foreground.
 // When a new service worker takes over, reload once so the new files are used.
@@ -3116,13 +3116,13 @@ const planLabel = (k) => (k === "someday" ? "Someday" : `${planMonth(k)} ${k.sli
 const planState = { year: null, month: null, q: "", local: [], tmdb: null, pickFor: null };
 const planned = () => list("movie", "mine").filter((m) => m.plan);
 const planItems = (k) => planned().filter((m) => m.plan === k).sort((a, b) => (a.planAt || 0) - (b.planAt || 0) || titleOf(a).localeCompare(titleOf(b), "sv"));
-// Seen for the plan: seen after it was planned (a movie you plan to see again counts when you see it again).
-// The viewing day counts in full, so a movie planned and seen the same day is seen.
+// Seen for the plan: a viewing dated in the planned month or later, or on or after the day it was planned
+// (so a viewing you log a few days late still counts, and one from years ago does not).
 const planSeenAt = (m) => {
   if (m.status !== "seen") return null;
-  const last = lastView(m);
-  const at = last ? new Date(last + "T23:59:59").getTime() : m.seenAt || 0;
-  return !m.planAt || at >= m.planAt ? (last ? new Date(last + "T12:00:00").getTime() : m.seenAt || null) : null;
+  const from = [m.planAt ? new Date(m.planAt).toLocaleDateString("sv-SE") : null, /^\d{4}-\d{2}$/.test(m.plan || "") ? `${m.plan}-01` : null].filter(Boolean).sort()[0];
+  const hit = viewDates(m).filter((d) => !from || d >= from).pop();
+  return hit ? new Date(hit + "T12:00:00").getTime() : null;
 };
 const planSeen = (m) => planSeenAt(m) !== null;
 const planMins = (ms) => ms.reduce((t, m) => t + (Number(m.runtime) || 0), 0);
