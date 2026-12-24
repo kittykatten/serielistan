@@ -9,6 +9,8 @@
 - Export till Google Sheets (format inte bestämt).
 - Före GFF 2028: kolla att Actionen fortfarande körs (GitHub pausar schemat efter 60 dagar utan commits).
 - Kolla när GFF släppt mer: att det syns i appen, att onlinevisningar känns igen och att alla filmer matchats mot TMDB.
+- Tips (beta v94): märket Watch/Maybe/Skip på filmkorten. Claudes tips ligger i gff/2027-tips.json, och en schemalagd koll varje dag kl 10.23 fram till 6 jan skriver tips för nya filmer. Filmer utan Claude-tips får appens uträknade tips. Bara Kitty ser tipsen.
+- Menyn: GFF som rubrik, en rad per år.
 
 ## Senare
 
