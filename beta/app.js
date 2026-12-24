@@ -84,7 +84,7 @@ if (!configured) {
 }
 
 // Keep in step with VERSION in sw.js. Shown in the menu so you can check you have the latest.
-const APP_VERSION = "v1.7 beta (v94)";
+const APP_VERSION = "v1.7 beta (v95)";
 
 // Look for a new version on every start and when the app comes back to the foreground.
 // When a new service worker takes over, reload once so the new files are used.
@@ -1518,7 +1518,7 @@ function renderHome() {
   </section>`);
 
   // Your movie goals for this year
-  sections.push(`<section class="hsec goals-box">
+  if (goalsMine()) sections.push(`<section class="hsec goals-box">
     <h2>${icon("target", 18)} Goals ${GOALS_YEAR()}${new Date().getFullYear() < GOALS_YEAR() ? ` <span class="muted small">preview on ${new Date().getFullYear()}</span>` : ""} <button class="btn link small" data-action="nav" data-kind="movie" data-tab="stats">Statistics</button></h2>
     ${goalsHtml(new Date().getFullYear())}
   </section>`);
@@ -2694,7 +2694,7 @@ function renderStats() {
   const vs = sel ? all.filter((v) => v.year === sel) : all;
   const goalYear = sel || now.getFullYear();
   // Goals only belong to the current goal year; before it starts they are previewed on this year
-  const showGoals = goalYear === now.getFullYear();
+  const showGoals = goalYear === now.getFullYear() && goalsMine();
   const missingDetails = list("movie", "mine").filter((m) => m.status === "seen" && !m.runtime).length;
 
   // 1. Tiles
@@ -2818,6 +2818,15 @@ const SUBGOALS = [
   ["cinema", "At the cinema", (m) => /^bio\b/i.test(m.where || "")],
   ["pre1983", "Released before 1983", (m) => { const y = yearNum(m); return !!y && y < 1983; }],
 ];
+// Goals are Kitty's own: shown to whoever has saved goals, or to the festival owner (Kitty), whose defaults are then saved once.
+let goalsAnchored = false;
+function goalsMine() {
+  const uid = state.user?.uid;
+  if (state.users[uid]?.goals) return true;
+  if (!fest.shared?.owner || fest.shared.owner !== uid) return false;
+  if (!goalsAnchored) { goalsAnchored = true; updateDoc(doc(db, "users", uid), { goals: { ...GOAL_DEFAULTS } }).catch(() => { goalsAnchored = false; }); }
+  return true;
+}
 const myGoals = () => ({ ...GOAL_DEFAULTS, ...(state.users[state.user.uid]?.goals || {}) });
 function goalsHtml(year) {
   const g = myGoals();
