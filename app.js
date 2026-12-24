@@ -84,7 +84,7 @@ if (!configured) {
 }
 
 // Keep in step with VERSION in sw.js. Shown in the menu so you can check you have the latest.
-const APP_VERSION = "v1.6 (v93)";
+const APP_VERSION = "v1.7 (v94)";
 
 // Look for a new version on every start and when the app comes back to the foreground.
 // When a new service worker takes over, reload once so the new files are used.
@@ -1054,7 +1054,7 @@ function moreSheetHtml() {
       <button class="nav" data-action="nav" data-kind="movie" data-tab="stats">${icon("chart")}<span>Movie statistics</span></button>
       <button class="nav" data-action="nav" data-kind="movie" data-tab="shorts">${icon("clap")}<span>Shorts</span></button>
       <button class="nav" data-action="nav" data-kind="movie" data-tab="plan">${icon("calendar")}<span>Movie plan</span></button>
-      ${fest.list.length ? `<button class="nav" data-fa="nav" data-t="${festTabs()[0][0]}">${icon("ticket")}<span>${esc(festName())}</span></button>` : ""}
+      ${fest.list.length ? `<button class="nav" data-fa="nav">${icon("ticket")}<span>${esc(festName())}</span></button>` : ""}
       <p class="muted small">Signed in as ${esc(myName() || "")}</p>
     </div>`;
 }
@@ -4154,7 +4154,7 @@ const TRAVEL = { "Home|Draken": 45, "Home|Capitol": 45, "Home|Roy": 30, "Home|G�
 const PRIO_COL = { 3: "#ff6b5b", 2: "#ffb36b", 1: "#5fd0c4", 0: "#6e6785" };
 const fest = {
   list: [], year: null, prog: null, progErr: null, plan: null, shared: null, unsub: [],
-  tab: localStorage.getItem("fest-tab") || "films", q: "", filter: "all", facets: [], group: "none", open: new Set(), closed: new Set(),
+  tab: localStorage.getItem("fest-tab") || "films", q: "", filter: "all", facets: [], group: "none", open: new Set(), closed: new Set(), tips: null, tipOpen: new Set(),
   sel: "", ownForm: false, synced: new Set(),
 };
 const festName = () => fest.list.find((f) => f.year === fest.year)?.name || `GFF ${fest.year}`;
@@ -4221,8 +4221,21 @@ async function festLoadRun() {
     if (run) { fest.run = { at: run.run_started_at || run.updated_at, ok: run.conclusion === "success" }; render(); }
   } catch { /* the line just stays out */ }
 }
+async function festLoadTips() {
+  const y = fest.year;
+  for (const url of [`${FEST_RAW}${y}-tips.json?t=${Math.floor(Date.now() / 60000)}`, `${FEST_LOCAL}${y}-tips.json`]) {
+    try {
+      const r = await fetch(url, { cache: "no-cache" });
+      if (!r.ok) continue;
+      const t = await r.json();
+      if (fest.year !== y) return;
+      fest.tips = t; render(); return;
+    } catch { /* next */ }
+  }
+}
 async function festLoadProgram() {
   festLoadRun();
+  festLoadTips();
   const y = fest.year;
   for (const url of [`${FEST_RAW}${y}.json?t=${Math.floor(Date.now() / 60000)}`, `${FEST_LOCAL}${y}.json`]) {
     try {
@@ -4388,12 +4401,8 @@ function festColumns(days, placed, own) {
 const festTabs = () => (isOwnerOf() ? [["films", "Films"], ["schedule", "Schedule"]] : [["schedule", "Schedule"]]);
 function festNavHtml() {
   if (!fest.list.length) return "";
-  const on = (t) => state.view === "fest" && festTabNow() === t;
-  const yearSel = fest.list.length > 1
-    ? `<select class="fyear" data-fa="year" aria-label="Festival">${[...fest.list].reverse().map((f) => `<option value="${f.year}" ${f.year === fest.year ? "selected" : ""}>${esc(f.name)}</option>`).join("")}</select>`
-    : esc(festName());
-  return `<div class="grp">${icon("ticket", 14)}${yearSel}</div>
-    ${festTabs().map(([t, l]) => `<button class="nav ${on(t) ? "on" : ""}" data-fa="nav" data-t="${t}">${icon(t === "films" ? "film" : "calendar")}<span>${l}</span></button>`).join("")}`;
+  return `<div class="grp">${icon("ticket", 14)}GFF</div>
+    ${[...fest.list].reverse().map((f) => `<button class="nav ${state.view === "fest" && fest.year === f.year ? "on" : ""}" data-fa="nav" data-y="${f.year}">${icon("film")}<span>${f.year}</span></button>`).join("")}`;
 }
 const festTabNow = () => (festTabs().some(([t]) => t === fest.tab) ? fest.tab : "schedule");
 
@@ -4424,13 +4433,77 @@ function festNewsHtml() {
     <div class="fnews-b">${n.newFilms.length ? `<button class="chip ${fest.filter === "new" ? "on" : ""}" data-fa="filter" data-v="${fest.filter === "new" ? "all" : "new"}">Show new</button>` : ""}<button class="chip" data-fa="ack">Got it</button></div></div>`;
 }
 
+// ---------- Tips: Watch, Maybe or Skip ----------
+// Claude's tips come from gff/<year>-tips.json (written by Claude from your ratings and comments).
+// Films without one get a tip worked out here, from the films you have rated that are most like it.
+const TIP = { yes: "Watch", may: "Maybe", no: "Skip" };
+let tipCache = { key: "", map: new Map() };
+const tipRated = () => list("movie", "mine").filter((m) => m.status === "seen" && m.myRating);
+function tipFeatures(f) {
+  const m = f.tmdb ? myMovie(f.tmdb) : null;
+  return { id: f.tmdb, dir: new Set([...fList(f.d), ...(m?.directors || [])]), gen: new Set(m?.genres || []), kw: new Set(m?.keywords || []), co: m?.country || null, la: m?.originalLanguage || null };
+}
+function tipScore(a, m) {
+  if (String(m.tmdbId) === String(a.id)) return 0;
+  let s = 0;
+  if ((m.directors || []).some((d) => a.dir.has(d))) s += 6;
+  s += Math.min(4.5, (m.genres || []).filter((g) => a.gen.has(g)).length * 1.5);
+  s += Math.min(6, (m.keywords || []).filter((k) => a.kw.has(k)).length);
+  if (a.co && m.country === a.co) s += 1;
+  if (a.la && a.la !== "en" && m.originalLanguage === a.la) s += 1;
+  return s;
+}
+const tipQuote = (m) => {
+  const t = (m.review || "").replace(/^\s*GFF\s?\d{4}\s?#\s?\d+\s*/i, "").trim();
+  if (!t) return null;
+  const first = t.split(/(?<=[.!?])\s+/)[0];
+  return first.length > 160 ? first.slice(0, 157).trimEnd() + " …" : first;
+};
+function autoTip(f) {
+  const a = tipFeatures(f);
+  if (!a.gen.size && !a.kw.size && !a.dir.size) return null;
+  const rated = tipRated();
+  const gff = rated.filter((m) => (m.tags || []).some((t) => /^GFF /.test(t)));
+  const base = (gff.length ? gff : rated).reduce((t, m) => t + m.myRating, 0) / Math.max(1, (gff.length ? gff : rated).length);
+  const near = rated.map((m) => ({ m, s: tipScore(a, m) })).filter((x) => x.s >= 3).sort((x, y) => y.s - x.s).slice(0, 8);
+  const w = near.reduce((t, x) => t + x.s, 0);
+  if (w < 9) return null;
+  const pred = near.reduce((t, x) => t + x.s * x.m.myRating, 0) / w;
+  const v = pred - base >= 0.35 ? "yes" : pred - base <= -0.35 ? "no" : "may";
+  const hi = near.filter((x) => x.m.myRating >= base).slice(0, 3), lo = near.filter((x) => x.m.myRating < base).slice(0, 3);
+  const sameDir = near.find((x) => (x.m.directors || []).some((d) => a.dir.has(d)));
+  const lead = v === "yes" ? hi[0] : v === "no" ? lo[0] : near[0];
+  const q = near.find((x) => x === lead && tipQuote(x.m)) || near.find((x) => tipQuote(x.m));
+  return {
+    v, auto: true,
+    text: `${sameDir ? `Same director as ${titleOf(sameDir.m)}. ` : ""}${v === "yes" ? "Like films you rated high:" : v === "no" ? "Like films you rated low:" : "Like films you rated both high and low:"}`,
+    refs: hi.map((x) => [titleOf(x.m), x.m.myRating]), lo: lo.map((x) => [titleOf(x.m), x.m.myRating]),
+    q: q ? [tipQuote(q.m), titleOf(q.m)] : null,
+  };
+}
+function tipOf(f) {
+  const own = fest.tips?.tips?.[f.key];
+  if (own) return own;
+  const key = `${fest.year}:${state.data.movie.mine.length}:${fest.prog?.updated}`;
+  if (tipCache.key !== key) tipCache = { key, map: new Map() };
+  if (!tipCache.map.has(f.key)) tipCache.map.set(f.key, autoTip(f));
+  return tipCache.map.get(f.key);
+}
+const tipRef = ([t, r], lo) => `<span class="ref ${lo ? "lo" : ""}">${esc(t)}<b>${String(r)}</b></span>`;
+function tipBoxHtml(t) {
+  return `<div class="ftipbox"><p>${esc(t.text)}</p>
+    ${(t.refs || []).length || (t.lo || []).length ? `<div class="refs">${(t.refs || []).map((x) => tipRef(x)).join("")}${(t.lo || []).map((x) => tipRef(x, 1)).join("")}</div>` : ""}
+    ${t.q ? `<q>${esc(t.q[0])}</q><div class="src">You on ${esc(t.q[1])}</div>` : ""}
+    ${t.auto ? "" : `<div class="src">Claude</div>`}</div>`;
+}
+
 // Films: the program with your priorities
-const FFAC = { day: "Date", venue: "Cinema", sec: "Section", country: "Country", kind: "Type", genre: "Genre", prem: "Premiere", lang: "Language", strand: "Strand", theme: "Theme", dir: "Director", subs: "Subtitles" };
+const FFAC = { day: "Date", venue: "Cinema", sec: "Section", country: "Country", kind: "Type", genre: "Genre", prem: "Premiere", lang: "Language", strand: "Strand", theme: "Theme", dir: "Director", subs: "Subtitles", tip: "Tip" };
 const fList = (s) => (s || "").split(", ").filter(Boolean);
 const fHas = (f, [k, v]) => k === "day" ? f.s.some((s) => s.day === v && scrLive(s)) : k === "venue" ? f.s.some((s) => s.v === v && scrLive(s))
   : k === "sec" ? f.sec.includes(v) : k === "country" ? fList(f.c).includes(v) : k === "kind" ? f.kind === v : k === "genre" ? (f.genres || []).includes(v)
   : k === "prem" ? f.prem === v : k === "lang" ? fList(f.lang).includes(v) : k === "strand" ? f.strand === v : k === "theme" ? (f.themes || []).includes(v)
-  : k === "dir" ? fList(f.d).includes(v) : k === "subs" ? f.subs === v : true;
+  : k === "dir" ? fList(f.d).includes(v) : k === "subs" ? f.subs === v : k === "tip" ? TIP[tipOf(f)?.v] === v : true;
 const fNorm = (t) => (t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 const fMatchQ = (f) => !fest.q || fNorm([f.t, f.sv, f.orig, f.d, f.cast, f.writer, f.c, f.tag, f.syn].join(" ")).includes(fNorm(fest.q));
 function festShown() {
@@ -4455,12 +4528,13 @@ function festScrHtml(f) {
 // GFF text: paragraphs, "#### Heading" lines and the "- Name" signature
 const fSynP = (x) => `<p${/^- /.test(x) ? ` class="muted"` : ""}>${x.split("\n").map((l) => /^#+ /.test(l) ? `<b>${esc(l.replace(/^#+ /, ""))}</b>` : esc(l)).join("<br>")}</p>`;
 function festCard(f) {
-  const p = prioOf(f), open = fest.open.has(f.key);
+  const p = prioOf(f), open = fest.open.has(f.key), tip = isOwnerOf() ? tipOf(f) : null;
   return `<article class="ffilm">
     <div class="fprio" role="group" aria-label="Priority">${[0, 1, 2, 3].map((v) => `<button class="${p === v ? `on p${v}` : ""}" data-fa="prio" data-k="${esc(f.key)}" data-v="${v}" aria-pressed="${p === v}">${v}</button>`).join("")}</div>
     ${f.img ? `<img class="fposter" src="${esc(f.img)}" alt="" loading="lazy">` : `<div class="fposter"></div>`}
     <div class="fbody">
-      <button class="fttl" data-fa="open" data-k="${esc(f.key)}" aria-expanded="${open}">${esc(f.t)} <small>${esc(f.y)}</small>${isNewFilm(f) ? `<span class="fnew">New</span>` : ""}</button>
+      <button class="fttl" data-fa="open" data-k="${esc(f.key)}" aria-expanded="${open}">${esc(f.t)} <small>${esc(f.y)}</small>${isNewFilm(f) ? `<span class="fnew">New</span>` : ""}</button>${tip ? `<button class="ftip ${tip.v}" data-fa="tip" data-k="${esc(f.key)}" aria-expanded="${fest.tipOpen.has(f.key)}">${TIP[tip.v]}</button>` : ""}
+      ${tip && fest.tipOpen.has(f.key) ? tipBoxHtml(tip) : ""}
       ${f.orig || (f.sv && f.sv !== f.t) ? `<div class="muted small">${esc([f.sv !== f.t ? f.sv : "", f.orig].filter(Boolean).join(" · "))}</div>` : ""}
       <div class="fmeta">${fList(f.d).map((d) => fLink("dir", d)).join(", ")}<span>·</span>${fList(f.c).map((c) => fLink("country", c)).join(", ")}${f.len ? `<span>·</span>${fmtDuration(f.len)}` : ""}${f.kind ? `<span>·</span>${fLink("kind", f.kind)}` : ""}${f.lang ? `<span>·</span>${fList(f.lang).map((l) => fLink("lang", l)).join(", ")}` : ""}</div>
       <div class="ftags">${f.prem ? `<span class="ftag">${esc(f.prem)}</span>` : ""}${f.sec.map((s) => fLink("sec", s, "ftag sec")).join("")}${f.strand ? fLink("strand", f.strand, "ftag", `Strand: ${f.strand}`) : ""}${(f.genres || []).map((g) => fLink("genre", g, "ftag")).join("")}${f.subs ? fLink("subs", f.subs, "ftag", `Subtitles: ${f.subs}`) : ""}${(f.themes || []).map((t) => fLink("theme", t, "ftag")).join("")}</div>
@@ -4472,11 +4546,11 @@ function festCard(f) {
 }
 function festListHtml() {
   const show = festShown();
-  const key = (f) => fest.group === "sec" ? f.sec[0] || "Other" : fest.group === "strand" ? f.strand || "No strand" : fest.group === "kind" ? f.kind || "Other"
+  const key = (f) => fest.group === "sec" ? f.sec[0] || "Other" : fest.group === "strand" ? f.strand || "No strand" : fest.group === "kind" ? f.kind || "Other" : fest.group === "tip" ? TIP[tipOf(f)?.v] || "No tip"
     : fest.group === "p" ? (prioOf(f) === undefined ? "Not rated" : `Priority ${prioOf(f)}`) : fest.group === "day" ? ((f.s.find((s) => scrLive(s) && !isOut(s)) || f.s[0])?.day || "No screenings") : "";
   if (!show.length) return `<p class="empty">No films match.</p>`;
   if (fest.group === "none") return show.map(festCard).join("");
-  const order = fest.group === "p" ? ["Priority 3", "Priority 2", "Priority 1", "Priority 0", "Not rated"] : null;
+  const order = fest.group === "p" ? ["Priority 3", "Priority 2", "Priority 1", "Priority 0", "Not rated"] : fest.group === "tip" ? ["Watch", "Maybe", "Skip", "No tip"] : null;
   const groups = [...new Set(show.map(key))].sort((a, b) => (order ? order.indexOf(a) - order.indexOf(b) : String(a).localeCompare(String(b))));
   return groups.map((g) => {
     const fs = show.filter((f) => key(f) === g), c = fest.closed.has(g);
@@ -4491,6 +4565,7 @@ function renderFestFilms(main, head) {
     sec: uniq(films.flatMap((f) => f.sec)), country: uniq(films.flatMap((f) => fList(f.c))), kind: uniq(films.map((f) => f.kind)),
     genre: uniq(films.flatMap((f) => f.genres || [])), prem: uniq(films.map((f) => f.prem)), lang: uniq(films.flatMap((f) => fList(f.lang))),
     strand: uniq(films.map((f) => f.strand)), theme: uniq(films.flatMap((f) => f.themes || [])),
+    tip: isOwnerOf() ? ["yes", "may", "no"].map((v) => TIP[v]).filter((l) => films.some((f) => TIP[tipOf(f)?.v] === l)) : [],
   };
   const tile = (f, v, l) => `<button class="tile ftile ${fest.filter === f ? "on" : ""}" data-fa="filter" data-v="${fest.filter === f ? "all" : f}"><div class="v">${v}</div><div class="l">${l}</div></button>`;
   const upd = !!fest.prog.updated;
@@ -4502,7 +4577,7 @@ function renderFestFilms(main, head) {
     </div>
     <input id="fq" class="fsearch" type="search" placeholder="Search title, director, cast, text…" value="${esc(fest.q)}" autocomplete="off">
     <div class="fsels">${Object.entries(opts).filter(([, vs]) => vs.length).map(([k, vs]) => `<select data-fa="addf" data-k="${k}" aria-label="${FFAC[k]}"><option value="">${FFAC[k]}</option>${vs.map((v) => `<option value="${esc(v)}" ${fest.facets.some((x) => x[0] === k && x[1] === v) ? "disabled" : ""}>${esc(k === "day" ? fDate(v) : v)}</option>`).join("")}</select>`).join("")}
-      <select data-fa="groupby" aria-label="Group by">${[["none", "Group by"], ["sec", "Section"], ["strand", "Strand"], ["day", "Day"], ["p", "Priority"], ["kind", "Type"]].map(([k, l]) => `<option value="${k}" ${fest.group === k ? "selected" : ""}>${k === "none" && fest.group !== "none" ? "No grouping" : l}</option>`).join("")}</select></div>
+      <select data-fa="groupby" aria-label="Group by">${[["none", "Group by"], ["sec", "Section"], ["strand", "Strand"], ["day", "Day"], ["p", "Priority"], ["kind", "Type"], ...(isOwnerOf() ? [["tip", "Tip"]] : [])].map(([k, l]) => `<option value="${k}" ${fest.group === k ? "selected" : ""}>${k === "none" && fest.group !== "none" ? "No grouping" : l}</option>`).join("")}</select></div>
     ${fest.facets.length || fest.filter !== "all" ? `<div class="chips">${fest.filter !== "all" ? `<button class="chip on" data-fa="filter" data-v="all">${fest.filter === "un" ? "Not rated" : fest.filter === "new" ? "New" : `Priority ${fest.filter}`} ✕</button>` : ""}${fest.facets.map(([k, v], i) => `<button class="chip on" data-fa="rmf" data-i="${i}">${FFAC[k]}: ${esc(k === "day" ? fDate(v) : v)} ✕</button>`).join("")}${fest.facets.length > 1 ? `<button class="chip" data-fa="rmf" data-i="all">Clear all</button>` : ""}</div>` : ""}
     <div id="flist">${festListHtml()}</div>
     ${upd || fest.run ? `<p class="muted small fupd">${fest.run ? `${fest.run.ok ? "Checked" : `<span class="fbad">Check failed</span>`} ${fStamp(fest.run.at)}` : ""}${upd && fest.run ? " · " : ""}${upd ? `Program updated ${fStamp(fest.prog.updated)}` : ""}</p>` : ""}`;
@@ -4604,7 +4679,8 @@ document.addEventListener("click", async (e) => {
   switch (a) {
     case "nav":
       state.view = "fest"; state.moreOpen = false; clearSearch();
-      fest.tab = t.dataset.t; localStorage.setItem("fest-tab", fest.tab);
+      if (t.dataset.t) { fest.tab = t.dataset.t; localStorage.setItem("fest-tab", fest.tab); }
+      if (t.dataset.y && Number(t.dataset.y) !== fest.year) festOpenYear(Number(t.dataset.y));
       $("#main").innerHTML = ""; window.scrollTo(0, 0);
       return render();
     case "filter": fest.filter = t.dataset.v; return render();
@@ -4612,6 +4688,7 @@ document.addEventListener("click", async (e) => {
     case "rmf": fest.facets = t.dataset.i === "all" ? [] : fest.facets.filter((_, i) => i !== +t.dataset.i); return render();
     case "group": { const g = t.dataset.g; fest.closed.has(g) ? fest.closed.delete(g) : fest.closed.add(g); return render(); }
     case "open": { const k = t.dataset.k; fest.open.has(k) ? fest.open.delete(k) : fest.open.add(k); return render(); }
+    case "tip": { const k = t.dataset.k; fest.tipOpen.has(k) ? fest.tipOpen.delete(k) : fest.tipOpen.add(k); return render(); }
     case "prio": { const f = filmByKey(t.dataset.k); if (f) await festSetPrio(f, +t.dataset.v); return; }
     case "out": {
       const id = t.dataset.id;

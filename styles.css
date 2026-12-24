@@ -655,3 +655,15 @@ span.ftag { cursor: default; }
 .vdate #vDate { flex: 1; min-width: 0; }
 .vcal { position: relative; flex: none; width: 48px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface2); color: var(--text); display: grid; place-items: center; cursor: pointer; }
 .vcal #vPick { position: absolute; inset: 0; opacity: 0; pointer-events: none; color-scheme: dark; }
+/* GFF tips */
+.ftip { font: inherit; font-size: 11px; font-weight: 700; border-radius: 6px; padding: 2px 7px; margin-left: 8px; vertical-align: 2px; color: #14121c; cursor: pointer; }
+.ftip.yes { background: #5fd0a0; } .ftip.may { background: #ffb36b; } .ftip.no { background: #8a83a0; }
+.ftip[aria-expanded="true"] { box-shadow: 0 0 0 2px var(--text); }
+.ftipbox { background: var(--surface2); border-radius: 10px; padding: 10px 12px; margin: 8px 0 4px; font-size: 13px; }
+.ftipbox p { margin: 0 0 6px; }
+.ftipbox .refs { display: flex; flex-wrap: wrap; gap: 5px; margin: 4px 0 6px; }
+.ftipbox .ref { background: var(--surface); border-radius: 8px; padding: 2px 8px; }
+.ftipbox .ref b { color: var(--accent2); margin-left: 4px; }
+.ftipbox .ref.lo b { color: #8a83a0; }
+.ftipbox q { display: block; color: var(--muted); font-style: italic; }
+.ftipbox .src { color: var(--muted); font-size: 12px; margin-top: 6px; }
