@@ -1,0 +1,310 @@
+{
+ "year": 2027,
+ "updated": "2026-12-24",
+ "tips": {
+  "queen-at-sea": {
+   "v": "yes",
+   "text": "Quiet, hard family drama about dementia from the competition. Your 4 for The Father is the closest match, and slow competition dramas are where your festival ratings are highest.",
+   "refs": [
+    [
+     "The Father",
+     4
+    ],
+    [
+     "Joyland",
+     4.5
+    ],
+    [
+     "Boiling Point",
+     3.5
+    ]
+   ],
+   "q": [
+    "Halfway through Gothenburg Film Festival this is one of my favorites.",
+    "Joyland"
+   ]
+  },
+  "elsinore": {
+   "v": "yes",
+   "text": "True story, a great lead role and queer history. You rated The History of Sound and Dating Amber high, and The Power of the Dog close behind.",
+   "refs": [
+    [
+     "The History of Sound",
+     4
+    ],
+    [
+     "Dating Amber",
+     3.5
+    ],
+    [
+     "The Power of the Dog",
+     3.5
+    ]
+   ],
+   "q": [
+    "Morning cinema and boy, did this set the tone (no pun intended, honestly) for the day!",
+    "The History of Sound"
+   ]
+  },
+  "bunker": {
+   "v": "yes",
+   "text": "Florian Zeller made The Father, which you gave 4. This is a marriage thriller rather than a dementia drama, but it has the same tight, claustrophobic style.",
+   "refs": [
+    [
+     "The Father",
+     4
+    ],
+    [
+     "The Killing of Two Lovers",
+     3.5
+    ],
+    [
+     "The Handmaiden",
+     3.5
+    ]
+   ]
+  },
+  "the-tale-of-styva-linan": {
+   "v": "yes",
+   "text": "Swedish music documentary about a band falling apart. Your Swedish music films are all 4 or higher.",
+   "refs": [
+    [
+     "Vi är barn av vår tid",
+     4.5
+    ],
+    [
+     "Düsseldorf, Skåne",
+     4.5
+    ],
+    [
+     "Vi var The Ark",
+     4
+    ]
+   ]
+  },
+  "inherit": {
+   "v": "may",
+   "text": "Thai body horror with black comedy. Creepy horror with a story holds up for you, but supernatural horror that only goes for the gross has landed low.",
+   "refs": [
+    [
+     "Titane",
+     4
+    ],
+    [
+     "Last Night in Soho",
+     3.5
+    ],
+    [
+     "Barbarian",
+     3
+    ]
+   ],
+   "lo": [
+    [
+     "Old",
+     1
+    ],
+    [
+     "Knock at the Cabin",
+     2
+    ]
+   ],
+   "q": [
+    "Creepy, no stupid jump scares, all in all kinda good.",
+    "Barbarian"
+   ]
+  },
+  "everybody-digs-bill-evans": {
+   "v": "may",
+   "text": "Music biopics are mixed for you: CODA and Moxie got 4, Better Man and Ma Rainey 3 and 2. This one is a slow, sad portrait.",
+   "refs": [
+    [
+     "CODA",
+     4
+    ],
+    [
+     "Moxie",
+     4
+    ]
+   ],
+   "lo": [
+    [
+     "Better Man",
+     3
+    ],
+    [
+     "Ma Rainey's Black Bottom",
+     2
+    ]
+   ]
+  },
+  "push-the-button": {
+   "v": "may",
+   "text": "Swedish satire. You liked Triangle of Sadness, but most Swedish comedies end up around 2.5 to 3 for you.",
+   "refs": [
+    [
+     "Triangle of Sadness",
+     4
+    ],
+    [
+     "Min pappa Marianne",
+     3.5
+    ]
+   ],
+   "lo": [
+    [
+     "Tårtgeneralen",
+     2.5
+    ],
+    [
+     "Excess Will Save Us",
+     2
+    ]
+   ]
+  },
+  "half": {
+   "v": "may",
+   "text": "Vampire action with revenge. Sinners is your big vampire hit, but vampire genre films usually land low for you. This one is more martial arts than horror.",
+   "refs": [
+    [
+     "Sinners",
+     4.5
+    ]
+   ],
+   "lo": [
+    [
+     "From Dusk Till Dawn",
+     1.5
+    ],
+    [
+     "Renfield",
+     1.5
+    ]
+   ],
+   "q": [
+    "I've been sitting on this for a week now. I just can't let it go.",
+    "Sinners"
+   ]
+  },
+  "bloodsuckers": {
+   "v": "may",
+   "text": "Feminist horror about a mother who has had enough. That is close to The Balconettes, which you loved, but your vampire and mosquito films have mostly been weak.",
+   "refs": [
+    [
+     "The Balconettes",
+     3.5
+    ],
+    [
+     "A Girl Walks Home Alone at Night",
+     3.5
+    ]
+   ],
+   "lo": [
+    [
+     "Renfield",
+     1.5
+    ]
+   ],
+   "q": [
+    "Not like anything else I've seen, this French revenge splatter comedy was perfect to see in theater with a fiercely feminist friend who laughed as hard as I did.",
+    "The Balconettes"
+   ]
+  },
+  "arrested-memory": {
+   "v": "may",
+   "text": "Stylish action comedy from Midnight Mania. You have rated very few action comedies, and they are split.",
+   "refs": [
+    [
+     "Vengeance Is Mine, All Others Pay Cash",
+     3.5
+    ]
+   ],
+   "lo": [
+    [
+     "The Suicide Squad",
+     1
+    ]
+   ]
+  },
+  "red-snow": {
+   "v": "no",
+   "text": "Finnish vampire splatter comedy. Horror comedies average 2.5 for you, and vampire comedies are your weakest group.",
+   "lo": [
+    [
+     "What We Do in the Shadows",
+     1
+    ],
+    [
+     "Renfield",
+     1.5
+    ],
+    [
+     "Vampires vs. the Bronx",
+     2.5
+    ]
+   ],
+   "refs": [
+    [
+     "Heavy Trip",
+     3
+    ]
+   ],
+   "q": [
+    "Just didn't get to me.",
+    "Renfield"
+   ]
+  },
+  "in-a-violent-nature--part-2": {
+   "v": "no",
+   "text": "Slasher sequel. Slashers and gore without a story average below 2.5 for you.",
+   "refs": [
+    [
+     "Pearl",
+     3
+    ]
+   ],
+   "lo": [
+    [
+     "The Collector",
+     1.5
+    ],
+    [
+     "The Hunt",
+     2
+    ],
+    [
+     "The Black Phone",
+     2.5
+    ]
+   ]
+  },
+  "her-private-hell": {
+   "v": "no",
+   "text": "Nicolas Winding Refn: stylish, slow and dreamlike giallo. Style without story has gone badly for you at late screenings.",
+   "refs": [
+    [
+     "Eraserhead",
+     3.5
+    ]
+   ],
+   "lo": [
+    [
+     "Nope",
+     1
+    ],
+    [
+     "Enys Men",
+     1.5
+    ],
+    [
+     "Sanatorium Under the Sign of the Hourglass",
+     2
+    ]
+   ],
+   "q": [
+    "This is not a good fit for a late night screening.",
+    "Enys Men"
+   ]
+  }
+ }
+}
