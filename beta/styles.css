@@ -667,3 +667,9 @@ span.ftag { cursor: default; }
 .ftipbox .ref.lo b { color: #8a83a0; }
 .ftipbox q { display: block; color: var(--muted); font-style: italic; }
 .ftipbox .src { color: var(--muted); font-size: 12px; margin-top: 6px; }
+/* Labels fold */
+.lfold { display: flex; width: 100%; align-items: center; justify-content: space-between; padding: 0; text-align: left; }
+.lfold h3 { margin: 0; }
+.lfold::after { content: "›"; font-size: 22px; line-height: 1; color: var(--muted); transform: rotate(90deg); transition: transform .15s; }
+.lfold.open::after { transform: rotate(-90deg); }
+.lsec .chips { padding-bottom: 4px; }

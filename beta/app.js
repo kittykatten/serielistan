@@ -84,7 +84,7 @@ if (!configured) {
 }
 
 // Keep in step with VERSION in sw.js. Shown in the menu so you can check you have the latest.
-const APP_VERSION = "v1.7.1 beta (v95)";
+const APP_VERSION = "v1.7.1 beta (v96)";
 
 // Look for a new version on every start and when the app comes back to the foreground.
 // When a new service worker takes over, reload once so the new files are used.
@@ -1761,7 +1761,7 @@ function renderStarDialog() {
 // ---------- Detail sheet ----------
 function openSheet(kind, id) {
   id = String(id);
-  state.open = { kind, id };
+  state.open = { kind, id }; labelsOpen = false;
   state.preview = null;
   planState.pickFor = null;
   const mineNew = get(kind, "mine", id);
@@ -3714,13 +3714,20 @@ const allTags = () => {
   for (const kind of KINDS) for (const x of list(kind, "mine")) for (const t of x.tags || []) count[t] = (count[t] || 0) + 1;
   return Object.entries(count).sort((a, b) => a[0].localeCompare(b[0]));
 };
+let labelsOpen = false;
 function labelsSection(kind, mine) {
   const tags = mine.tags || [];
   const known = allTags().map(([t]) => t);
   const choices = [...new Set([...tags, ...known])].sort((a, b) => a.localeCompare(b));
+  const head = `<button class="lfold ${labelsOpen ? "open" : ""}" data-action="labelsFold" aria-expanded="${labelsOpen}"><h3>Labels</h3></button>`;
+  if (!labelsOpen) return `
+        <section class="lsec">
+          ${head}
+          ${tags.length ? `<div class="chips">${[...tags].sort((a, b) => a.localeCompare(b)).map((t) => `<button class="chip small on" data-action="labelsFold">✓ ${esc(t)}</button>`).join("")}</div>` : ""}
+        </section>`;
   return `
-        <section>
-          <h3>Labels</h3>
+        <section class="lsec">
+          ${head}
           ${choices.length ? `<div class="chips">${choices.map((t) => `<button class="chip small ${tags.includes(t) ? "on" : ""}" data-action="toggleTag" data-k="${esc(t)}">${tags.includes(t) ? "✓ " : ""}${esc(t)}</button>`).join("")}</div>` : ""}
           <button class="btn link small" data-action="newTag">＋ New label</button>
         </section>`;
@@ -4110,6 +4117,7 @@ document.addEventListener("click", async (e) => {
     case "togetherUnseen": return save("movie", "ours", id, { status: "want", seenAt: deleteField() });
 
     // Labels on an item
+    case "labelsFold": labelsOpen = !labelsOpen; return renderSheet();
     case "toggleTag": {
       const mine = get(kind, "mine", id);
       const tg = t.dataset.k;
